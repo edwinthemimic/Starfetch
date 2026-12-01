@@ -1,4 +1,5 @@
 # --> Imports <--
+import hmac
 import json
 import mimetypes
 import os
@@ -233,7 +234,10 @@ def MakeHandler(App, Bridge):
 		def Allowed(self):
 			# --> Note: other apps on the phone can reach this port, so every call needs the secret token
 			Query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-			return bool(Token) and (self.headers.get("X-Token") == Token or (Query.get("t") or [""])[0] == Token)
+			Given = self.headers.get("X-Token") or (Query.get("t") or [""])[0]
+			Host = (self.headers.get("Host") or "").split(":")[0]
+			# --> Note: also refuses other host names (DNS rebinding), and compares the token in constant time
+			return bool(Token) and Host in ("127.0.0.1", "localhost") and hmac.compare_digest(Given.encode("utf-8"), Token.encode("utf-8"))
 
 		def do_GET(self):
 			Path = urllib.parse.urlparse(self.path).path
@@ -254,8 +258,9 @@ def MakeHandler(App, Bridge):
 				After = int((urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("after") or ["0"])[0])
 				return self.Send(200, json.dumps({"Events": EventsAfter(After, 20)}))
 
-			Local = os.path.normpath(os.path.join(os.path.dirname(App.UiPath), Path.lstrip("/")))
-			if Local.startswith(os.path.dirname(App.UiPath)) and os.path.isfile(Local):
+			Folder = os.path.normpath(os.path.dirname(App.UiPath))
+			Local = os.path.normpath(os.path.join(Folder, Path.lstrip("/")))
+			if Local.startswith(Folder + os.sep) and os.path.isfile(Local):
 				with open(Local, "rb") as File:
 					return self.Send(200, File.read(), mimetypes.guess_type(Local)[0] or "application/octet-stream")
 

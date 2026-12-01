@@ -33,7 +33,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.9.0"
+AppVersion = "1.9.1"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -82,6 +82,11 @@ PackagePattern = re.compile(r"^starfetch.*\.zip$", re.I)
 UpdateFeed = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/updates/latest.json"
 OnlineUpdates = True
 OnlineCheckEvery = 6 * 3600
+UpdateHost = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/"
+# --> Note: Starfetch's public signing key; only packages signed with the matching private key (kept offline) are installed
+PackageKey = (int("D53C9088CFEC0C9A4C4E7237117150C618524299A33035720566D448C890EF5B1861850226D441A09900CCC268D26EABF4A8506115F39D89CC019A3020C8DC355FEADA2617089A96192622A50B25D06CDC9757115B3C8EFC3BC521A76BAC56FB57280145358ECC2741CF700F22490887AC494C9DE43671842FE9BA920102FD90BC2BC9230A3F184B85C046DA13826D1D688471A3170D24E02B7C7C77893233D1015C48CE9B3D2687613211169B01B119E2A4E9EE7FB96EEC825320F6DE8781E3E1CCB7BF9E357E74A761C3DD7460C3D6162506436650ECBF22BFCAE7713CBD7DFC04DC0A5F155BDB8FBEF981629B447707E506B2C4CE477DA7F0687F75EB7D26FC46FB7AA5EB1EB43AB1CA0CE55530FB8C0A1963BE0CB020E9707AA7FE13E392B4084E425F175492798CF9AD83D8FFB121A1C3AC6F8AC87245BEA4AC51B0E9773727F015134B68D69E91D8B0A186290B9906070BECC12D6CFA31D97BCEA1B8BE880E287BCA065FC83C3D3E405E01B449A5F6EA2D276E7F67660BDDDC8D68D565", 16), 65537)
+YtDlpSumsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS"
+DenoSumsUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip.sha256sum"
 PackageFiles = ("app.py", "CHANGELOG.md", "README.md")
 PackageFolders = ("ui/", "assets/")
 
@@ -705,6 +710,61 @@ def ModulesUsed(Source):
 	return Names
 
 
+# --> Checking downloads <--
+def FileSha256(Path):
+	Digest = hashlib.sha256()
+	with open(Path, "rb") as File:
+		for Chunk in iter(lambda: File.read(1 << 20), b""):
+			Digest.update(Chunk)
+
+	return Digest.hexdigest()
+
+
+def PublishedSha256(SumsUrl, Name=None):
+	# --> Note: reads a checksum file published next to a download (yt-dlp's SHA2-256SUMS, Deno's .sha256sum)
+	Request = urllib.request.Request(SumsUrl, headers={"User-Agent": AppName})
+	with urllib.request.urlopen(Request, timeout=30) as Response:
+		Text = Response.read().decode("utf-8", "replace")
+
+	for Line in Text.splitlines():
+		Match = re.search(r"\b([0-9a-fA-F]{64})\b", Line)
+		Parts = Line.replace("*", " ").split()
+		if Match and (Name is None or (Parts and Parts[-1] == Name)):
+			return Match.group(1).lower()
+
+	raise ValueError("its published checksum couldn't be found")
+
+
+def RequireSha256(Path, Wanted):
+	if not Wanted or FileSha256(Path) != Wanted.lower():
+		os.remove(Path)
+		raise ValueError("the download didn't match its published checksum, so it was thrown away")
+
+
+def PackageSignatureOk(Manifest, Signature):
+	# --> Note: RSA (PKCS #1 v1.5, SHA-256) checked by hand, since Python has no built-in signature checking
+	Modulus, Exponent = PackageKey
+	Size = (Modulus.bit_length() + 7) // 8
+	try:
+		Raw = base64.b64decode(Signature, validate=True)
+	except Exception:
+		return False
+
+	if len(Raw) != Size:
+		return False
+
+	Block = pow(int.from_bytes(Raw, "big"), Exponent, Modulus).to_bytes(Size, "big")
+	Digest = hashlib.sha256(Manifest).digest()
+	Info = bytes.fromhex("3031300d060960864801650304020105000420") + Digest
+	Expected = b"\x00\x01" + b"\xff" * (Size - len(Info) - 3) + b"\x00" + Info
+	# --> Note: compared in a way that takes the same time either way (the update can't rely on modules the built .exe may lack)
+	return len(Block) == len(Expected) and sum(A ^ B for A, B in zip(Block, Expected)) == 0
+
+
+def PackageManifest(Version, Files):
+	return json.dumps({"Version": Version, "Files": Files}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
 def InspectPackage(Path):
 	Result = {"Ok": False, "Path": Path, "Name": os.path.basename(Path), "Version": None, "Notes": [], "Error": None, "Missing": []}
 	try:
@@ -723,10 +783,24 @@ def InspectPackage(Path):
 
 			Source = Archive.read(Entry).decode("utf-8")
 			Changelog = Archive.read(Root + "CHANGELOG.md").decode("utf-8") if Root + "CHANGELOG.md" in Names else ""
+			# --> Note: every file that would be installed must be listed in the signed manifest with the right checksum
+			Signed = json.loads(Archive.read(Root + "SIGNATURE").decode("utf-8")) if Root + "SIGNATURE" in Names else None
+			Files = {}
+			for Member in Archive.infolist():
+				Relative = Member.filename[len(Root):] if Member.filename.startswith(Root) else None
+				if not Relative or Member.is_dir() or (Relative not in PackageFiles and not Relative.startswith(PackageFolders)):
+					continue
+
+				Files[Relative] = hashlib.sha256(Archive.read(Member)).hexdigest()
 
 		Match = re.search(r'^AppVersion\s*=\s*"([^"]+)"', Source, re.M)
 		if not Match:
 			Result["Error"] = "This package doesn't say which version it is."
+			return Result
+
+		Valid = bool(Signed) and Signed.get("Files") == Files and Signed.get("Version") == Match.group(1) and PackageSignatureOk(PackageManifest(Match.group(1), Files), Signed.get("Signature", ""))
+		if not Valid:
+			Result["Error"] = "This package isn't signed by Starfetch (or was changed after signing), so it won't be installed. Only get Starfetch from its GitHub page."
 			return Result
 
 		compile(Source, "app.py", "exec")
@@ -1163,6 +1237,12 @@ class MediaHandler(http.server.BaseHTTPRequestHandler):
 		pass
 
 	def do_GET(self):
+		# --> Note: refuses requests that arrive under another host name (a web page trying a DNS rebinding trick)
+		Host = (self.headers.get("Host") or "").split(":")[0]
+		if Host not in ("127.0.0.1", "localhost"):
+			self.send_error(403)
+			return
+
 		Token = urllib.parse.unquote(self.path.split("?")[0]).strip("/").split("/")[0]
 		Path = MediaHandler.Files.get(Token)
 		if not Path or not os.path.isfile(Path):
@@ -1179,6 +1259,10 @@ class MediaHandler(http.server.BaseHTTPRequestHandler):
 			else:
 				Start = max(0, Size - int(Asked.group(2)))
 
+			if Start > End or Start >= Size:
+				self.send_error(416)
+				return
+
 			self.send_response(206)
 			self.send_header("Content-Range", f"bytes {Start}-{End}/{Size}")
 		else:
@@ -1188,7 +1272,6 @@ class MediaHandler(http.server.BaseHTTPRequestHandler):
 		self.send_header("Content-Type", Kind)
 		self.send_header("Accept-Ranges", "bytes")
 		self.send_header("Content-Length", str(End - Start + 1))
-		self.send_header("Access-Control-Allow-Origin", "*")
 		self.send_header("Cache-Control", "no-store")
 		self.end_headers()
 		try:
@@ -1216,7 +1299,8 @@ def MediaUrl(Path):
 		threading.Thread(target=Server.serve_forever, daemon=True).start()
 		MediaServer["Port"] = Server.server_address[1]
 
-	Token = hashlib.md5(Path.encode("utf-8")).hexdigest()[:16]
+	# --> Note: a random link per file, so nothing else on the computer (or a web page) can guess a file's address
+	Token = next((Key for Key, Known in MediaHandler.Files.items() if Known == Path), None) or base64.urlsafe_b64encode(os.urandom(18)).decode("ascii")
 	MediaHandler.Files[Token] = Path
 	return f"http://127.0.0.1:{MediaServer['Port']}/{Token}/{urllib.parse.quote(os.path.basename(Path))}"
 
@@ -2736,6 +2820,9 @@ class Api:
 				return
 
 			os.makedirs(OnlineDir(), exist_ok=True)
+			if not str(Desktop.get("Url") or "").startswith(UpdateHost):
+				raise ValueError("the update link doesn't point at Starfetch's GitHub")
+
 			Target = os.path.join(OnlineDir(), f"Starfetch-{Version}.zip")
 			if not os.path.isfile(Target):
 				self._SetOnline(State="Downloading")
@@ -4789,6 +4876,7 @@ class Api:
 			Name = "deno.exe" if os.name == "nt" else "deno"
 			self._StartProgress("Deno", "Downloading Deno")
 			Temp = DownloadFile(DenoUrl.format(Target), os.path.join(DataDir, Name), self._Downloader("Deno"))
+			RequireSha256(Temp, PublishedSha256(DenoSumsUrl.format(Target)))
 			self._StartProgress("Deno", "Unpacking Deno")
 			with zipfile.ZipFile(Temp) as Archive:
 				Archive.extract(Name, DataDir)
@@ -4817,6 +4905,7 @@ class Api:
 			os.makedirs(DataDir, exist_ok=True)
 			self._StartProgress("Engines", "Downloading yt-dlp", 1, 2)
 			Temp = DownloadFile(YtDlpZipUrl, YtDlpZipPath, self._Downloader("Engines"))
+			RequireSha256(Temp, PublishedSha256(YtDlpSumsUrl, "yt-dlp"))
 			with zipfile.ZipFile(Temp) as Archive:
 				Source = Archive.read("yt_dlp/version.py").decode("utf-8")
 
@@ -4863,9 +4952,11 @@ class Api:
 				self._Log(f"gallery-dl {Current} is up to date.")
 				return
 
-			Wheel = next(Entry["url"] for Entry in Data["urls"] if Entry["packagetype"] == "bdist_wheel")
+			WheelEntry = next(Entry for Entry in Data["urls"] if Entry["packagetype"] == "bdist_wheel")
+			Wheel = WheelEntry["url"]
 			self._StartProgress("Engines", f"Downloading gallery-dl {NewVersion}", 2, 2)
 			Temp = DownloadFile(Wheel, GalleryZipPath, self._Downloader("Engines"))
+			RequireSha256(Temp, (WheelEntry.get("digests") or {}).get("sha256"))
 			with zipfile.ZipFile(Temp) as Archive:
 				Archive.getinfo("gallery_dl/__init__.py")
 

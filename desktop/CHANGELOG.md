@@ -1,5 +1,11 @@
 # Starfetch changes
 
+## 1.11.1 (Android) / 1.9.1
+- Security: update packages are now signed. Starfetch only installs a package whose files match a list signed with Starfetch's own key, whether it comes from GitHub or your Downloads folder, so a look-alike or altered Starfetch.zip can't be installed.
+- Security: the yt-dlp, gallery-dl and Deno downloads on the Diagnostics page are checked against the checksums their makers publish before they're used.
+- Security: the local server that plays previews uses a random, unguessable link for each file and only answers this computer, so web pages and other programs can't read your files through it.
+- Security (Android): plain unencrypted web traffic is only allowed to the app's own engine, the updater only downloads from Starfetch's GitHub, and the engine refuses requests sent under other host names.
+
 ## 1.11.0 (Android) / 1.9.0
 - Starfetch now updates itself from GitHub (github.com/acecriticemail-ai/Starfetch).
 - Desktop: a little after it opens, and every few hours, Starfetch checks for a new version, downloads it, checks it, and installs it. Press Switch now on the Updates page, or it starts by itself the next time you open Starfetch. Turn off "Install automatically" on the Updates page to only be told about it. Packages in your Downloads still work as before.

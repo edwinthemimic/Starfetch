@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<item name="page_color" type="id" />
+	<item name="toggle_state" type="id" />
+</resources>

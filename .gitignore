@@ -1,0 +1,16 @@
+# --> Builds and downloaded parts <--
+__pycache__/
+*.pyc
+android/build/
+android/assets/
+android/lib/
+android/wheels/
+android/deps/
+desktop/.venv/
+desktop/dist/
+desktop/build/
+*.spec
+
+# --> Never publish signing keys <--
+*.keystore
+*.jks

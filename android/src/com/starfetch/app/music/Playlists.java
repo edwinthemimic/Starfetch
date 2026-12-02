@@ -27,12 +27,22 @@ public final class Playlists {
 	private final File LikedStore;
 	public final List<Playlist> All = new ArrayList<>();
 	public final List<String> Liked = new ArrayList<>();
-	private static Playlists Shared;
+	public final List<String> Hidden = new ArrayList<>();
+	private File HiddenStore;
+	static Playlists Shared;
 
 	private Playlists(Context App) {
 		Store = new File(App.getFilesDir(), "playlists.json");
 		LikedStore = new File(App.getFilesDir(), "liked.json");
+		HiddenStore = new File(App.getFilesDir(), "hidden.json");
 		Load();
+		try {
+			JSONArray Paths = new JSONArray(ReadText(HiddenStore, "[]"));
+			for (int Index = 0; Index < Paths.length(); Index++) Hidden.add(Paths.getString(Index));
+		} catch (Exception Error) {
+			// --> Note: nothing hidden
+		}
+
 		try {
 			JSONArray Paths = new JSONArray(ReadText(LikedStore, "[]"));
 			for (int Index = 0; Index < Paths.length(); Index++) Liked.add(Paths.getString(Index));
@@ -49,6 +59,25 @@ public final class Playlists {
 	// --> Liked songs <--
 	public boolean IsLiked(String Path) {
 		return Liked.contains(Path);
+	}
+
+	// --> Songs removed from the library <--
+	// --> Note: a removed song stays out, even when Android lists it again, until you bring it back or download it again
+	public synchronized boolean IsHidden(String Path) {
+		return Hidden.contains(Path);
+	}
+
+	public synchronized void Hide(List<String> Paths) {
+		for (String Path : Paths) {
+			if (!Hidden.contains(Path)) Hidden.add(Path);
+		}
+
+		WriteText(HiddenStore, new JSONArray(Hidden).toString());
+	}
+
+	public synchronized void Unhide(List<String> Paths) {
+		Hidden.removeAll(Paths);
+		WriteText(HiddenStore, new JSONArray(Hidden).toString());
 	}
 
 	public boolean ToggleLike(String Path) {

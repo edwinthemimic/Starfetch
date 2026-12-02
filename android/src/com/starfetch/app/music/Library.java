@@ -57,6 +57,7 @@ public final class Library {
 	public static Library Load(Context App) {
 		// --> Note: reads every song Android knows about, skipping ringtones, alarms and very short clips
 		Edits.Load(App);
+		Playlists Hidden = Playlists.Get(App);
 		Library Result = new Library();
 		Uri Source = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
 		String[] Columns = {
@@ -88,6 +89,8 @@ public final class Library {
 						AlbumId = Edits.AlbumKey(Fix.Album);
 					}
 				}
+
+				if (Path != null && Hidden.IsHidden(Path)) continue;
 
 				Song Item = new Song(Id, ContentUris.withAppendedId(Source, Id), Path, Title, Artist, Album, AlbumId, Rows.getLong(5), Rows.getInt(6), Rows.getLong(8));
 				Result.Songs.add(Item);
@@ -165,6 +168,8 @@ public final class Library {
 			boolean Audio = false;
 			for (String Type : AudioTypes) Audio |= Name.endsWith(Type);
 			if (!Audio || Child.length() < 32 * 1024) continue;
+
+			if (Playlists.Shared != null && Playlists.Shared.IsHidden(Child.getAbsolutePath())) continue;
 
 			Song Item = Known.ByPath.get(Child.getAbsolutePath());
 			if (Item == null || Item.Duration <= 0) Found.add(Child.getAbsolutePath());

@@ -91,6 +91,9 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private final Runnable Reload = this::LoadLibrary;
 	private int PageColor = Bg;
 	private int Motion;
+	private long LastLoad;
+	private static final int DeleteCode = 53;
+	private List<Song> PendingDelete = new ArrayList<>();
 	private long AnimatedSong = -1;
 	private boolean Resumed;
 	private android.animation.ValueAnimator ColorShift;
@@ -193,6 +196,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Downloads.Listen(this);
 		Resumed = true;
 		com.starfetch.app.Updater.Check(this, false);
+		// --> Note: songs added to the phone while the app was closed show up when you come back
+		if (HasPermission() && System.currentTimeMillis() - LastLoad > 4000) LoadLibrary();
 		ShownSong = -1;
 		RefreshPlayer();
 		Main.post(Ticker);
@@ -271,6 +276,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		if (Loading) return;
 
 		Loading = true;
+		LastLoad = System.currentTimeMillis();
 		new Thread(() -> {
 			Library Found = Library.Load(getApplicationContext());
 			Main.post(() -> {
@@ -886,6 +892,11 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		}
 
 		if (Item.Kind.equals("Album") && !Item.Items.isEmpty()) Menu.Add(R.drawable.ic_edit, "Edit album info and cover", () -> EditSongs(Item.Items, true));
+		if ((Item.Kind.equals("Album") || Item.Kind.equals("Artist")) && !Item.Items.isEmpty()) {
+			Menu.Add(R.drawable.ic_hide, "Remove " + Count(Item.Items.size()) + " from library", () -> HideSongs(Item.Items));
+			Menu.Add(R.drawable.ic_delete, "Delete " + Count(Item.Items.size()) + " from phone", () -> DeleteSongs(Item.Items));
+		}
+
 		if (Item.Kind.equals("Artist") && !Item.Items.isEmpty()) Menu.Add(R.drawable.ic_person, Item.Name.equals("Unknown artist") ? "Set the artist for these songs" : "Change the artist for these songs", () -> EditSongs(Item.Items, true));
 		if (Item.Kind.equals("Playlist") && Item.Entry != null) {
 			Menu.Add(R.drawable.ic_edit, "Rename", () -> AskName("Rename playlist", Item.Entry.Name, Name -> {
@@ -1369,6 +1380,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			Toast.makeText(this, "Added to queue", Toast.LENGTH_SHORT).show();
 		});
 		Menu.Add(R.drawable.ic_edit, "Edit song info and cover", () -> EditSongs(Collections.singletonList(Item), false));
+		Menu.Add(R.drawable.ic_hide, "Remove from library", () -> HideSongs(Collections.singletonList(Item)));
+		Menu.Add(R.drawable.ic_delete, "Delete from phone", () -> DeleteSongs(Collections.singletonList(Item)));
 		Library.AlbumGroup Group = Songs.AlbumOf(Item);
 		if (Group != null && !(From != null && From.Kind.equals("Album"))) Menu.Add(R.drawable.ic_album, "Go to album", () -> {
 			ShowNow(false);
@@ -1640,6 +1653,14 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	@Override
 	protected void onActivityResult(int Code, int Result, Intent Data) {
 		super.onActivityResult(Code, Result, Data);
+		if (Code == DeleteCode) {
+			// --> Note: Android asked you to confirm deleting songs it doesn't let apps delete on their own
+			List<Song> Gone = PendingDelete;
+			PendingDelete = new ArrayList<>();
+			if (Result == RESULT_OK) AfterRemove(Gone, "Deleted " + Count(Gone.size()));
+			return;
+		}
+
 		if (Code != CoverCode || Result != RESULT_OK || Data == null || Data.getData() == null) return;
 
 		android.net.Uri Picked = Data.getData();
@@ -1806,6 +1827,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 	@Override
 	public void Finished(Downloads.Job Done, List<String> Paths) {
+		// --> Note: downloading a song again brings it back, even if you had removed it before
+		if (!Paths.isEmpty()) Lists.Unhide(Paths);
 		if (!Paths.isEmpty() && Done.MakePlaylist) {
 			String Name = Done.Title == null || Done.Title.startsWith("http") ? "Downloaded songs" : Done.Title;
 			Lists.Create(Name, Paths);
@@ -1930,7 +1953,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		BarPlace.rightMargin = Dp(8);
 		MiniCard.addView(MiniProgress, BarPlace);
 		Look.Press(MiniCard);
-		Look.Bounce(MiniCard);
+		MiniCard.setOnTouchListener(new MiniSwipe(this));
 		MiniCard.setOnClickListener(Target -> ShowNow(true));
 		Holder.addView(MiniCard, new FrameLayout.LayoutParams(-1, -2));
 		Holder.setVisibility(View.GONE);
@@ -2543,6 +2566,25 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Box.addView(Fade, new LinearLayout.LayoutParams(-1, -2));
 		Box.addView(Toggle("Gapless playback", "No silence between songs when crossfade is off or a song is too short to blend", Music.Gapless, On -> Music.SetGapless(On)));
 		Box.addView(Toggle("Soft pause", "Fades the music out and back in when you pause and play", Music.SoftPause, On -> Music.SetSoftPause(On)));
+		LinearLayout HiddenRow = new LinearLayout(this);
+		HiddenRow.setGravity(Gravity.CENTER_VERTICAL);
+		HiddenRow.setPadding(0, Dp(16), 0, Dp(4));
+		LinearLayout HiddenWords = new LinearLayout(this);
+		HiddenWords.setOrientation(LinearLayout.VERTICAL);
+		HiddenWords.addView(Look.Text(this, "Removed songs", 16, Color.WHITE, 650));
+		TextView HiddenAbout = Look.Text(this, Lists.Hidden.isEmpty() ? "Nothing removed. Songs you remove from the library stay out of it, even when they're still on your phone." : Count(Lists.Hidden.size()) + " kept out of your library. Tap to bring them back.", 13, Muted, 450);
+		HiddenAbout.setPadding(0, Dp(4), Dp(12), 0);
+		HiddenWords.addView(HiddenAbout);
+		HiddenRow.addView(HiddenWords, new LinearLayout.LayoutParams(0, -2, 1));
+		if (!Lists.Hidden.isEmpty()) {
+			Look.Press(HiddenRow);
+			HiddenRow.setOnClickListener(Target -> {
+				Menu.Close();
+				ShowHidden();
+			});
+		}
+
+		Box.addView(HiddenRow);
 		Box.addView(Toggle("Previous restarts the song first", "Off: Previous always goes to the song before. On: it rewinds a song that's past 3 seconds, and a second press goes back", Music.RestartFirst, On -> Music.SetRestartFirst(On)));
 		Menu.AddView(Box);
 		Menu.Show();
@@ -2593,6 +2635,164 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		@Override
 		public void onStopTrackingTouch(SeekBar Bar) {
 			Owner.Music.SetCrossfade(Bar.getProgress());
+		}
+	}
+
+	// --> Removing and deleting songs <--
+	private void HideSongs(List<Song> Items) {
+		List<String> Paths = new ArrayList<>();
+		for (Song Item : Items) Paths.add(Item.Path);
+		Lists.Hide(Paths);
+		AfterRemove(Items, Items.size() == 1 ? "Removed from your library" : "Removed " + Count(Items.size()) + " from your library");
+	}
+
+	private void DeleteSongs(List<Song> Items) {
+		new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+				.setTitle(Items.size() == 1 ? "Delete \"" + Items.get(0).Title + "\"?" : "Delete " + Count(Items.size()) + "?")
+				.setMessage("The file" + (Items.size() == 1 ? " is" : "s are") + " deleted from your phone for good, not just from Starfetch Music. To only take songs out of the library, use Remove from library.")
+				.setPositiveButton("Delete", (Shown, Which) -> DeleteNow(Items))
+				.setNegativeButton("Cancel", null)
+				.show();
+	}
+
+	private void DeleteNow(List<Song> Items) {
+		Context App = getApplicationContext();
+		new Thread(() -> {
+			List<Song> Done = new ArrayList<>();
+			List<Song> Asking = new ArrayList<>();
+			for (Song Item : Items) {
+				try {
+					// --> Note: songs Starfetch saved itself delete straight away; others need Android to ask you first
+					if (App.getContentResolver().delete(Item.Link, null, null) > 0 || !new java.io.File(Item.Path).exists()) Done.add(Item);
+					else Asking.add(Item);
+				} catch (SecurityException Error) {
+					Asking.add(Item);
+				}
+			}
+
+			Main.post(() -> {
+				if (!Done.isEmpty()) AfterRemove(Done, "Deleted " + Count(Done.size()));
+				if (Asking.isEmpty()) return;
+
+				if (Build.VERSION.SDK_INT >= 30) {
+					List<android.net.Uri> Links = new ArrayList<>();
+					for (Song Item : Asking) Links.add(Item.Link);
+					try {
+						PendingDelete = Asking;
+						startIntentSenderForResult(MediaStore.createDeleteRequest(getContentResolver(), Links).getIntentSender(), DeleteCode, null, 0, 0, 0);
+					} catch (Exception Error) {
+						Toast.makeText(this, "Android didn't allow deleting " + Count(Asking.size()), Toast.LENGTH_LONG).show();
+					}
+				} else {
+					Toast.makeText(this, "Android didn't allow deleting " + Count(Asking.size()) + ". Use Remove from library instead.", Toast.LENGTH_LONG).show();
+				}
+			});
+		}, "delete").start();
+	}
+
+	private void AfterRemove(List<Song> Items, String Message) {
+		Set<String> Paths = new java.util.HashSet<>();
+		for (Song Item : Items) Paths.add(Item.Path);
+		Music.Remove(Paths);
+		Toast.makeText(this, Message, Toast.LENGTH_SHORT).show();
+		RebuildAfterLoad = !Stack.isEmpty();
+		LoadLibrary();
+	}
+
+	private void ShowHidden() {
+		List<String> Paths = new ArrayList<>(Lists.Hidden);
+		Sheet Menu = new Sheet(this).Header(null, 0, "Removed songs", "Tap a song to put it back in your library");
+		Menu.Add(R.drawable.ic_add, "Bring them all back", () -> {
+			Lists.Unhide(Paths);
+			Toast.makeText(this, "Back in your library", Toast.LENGTH_SHORT).show();
+			LoadLibrary();
+		});
+		for (String Path : Paths) {
+			String Name = new java.io.File(Path).getName().replaceAll("\\.[^.]+$", "");
+			Menu.Add(R.drawable.ic_note, Name, () -> {
+				Lists.Unhide(Collections.singletonList(Path));
+				Toast.makeText(this, "Back in your library", Toast.LENGTH_SHORT).show();
+				LoadLibrary();
+			});
+		}
+
+		Menu.Show();
+	}
+
+	static final class MiniSwipe implements View.OnTouchListener {
+		// --> Note: slide the mini player left or right to stop the music and put it away; a short tap still opens the player
+		private final MusicActivity Owner;
+		private final int Slop;
+		private float StartX;
+		private float StartY;
+		private boolean Sliding;
+		private android.view.VelocityTracker Speed;
+
+		MiniSwipe(MusicActivity Owner) {
+			this.Owner = Owner;
+			Slop = ViewConfiguration.get(Owner).getScaledTouchSlop();
+		}
+
+		@Override
+		public boolean onTouch(View Card, MotionEvent Event) {
+			int Action = Event.getActionMasked();
+			if (Action == MotionEvent.ACTION_DOWN) {
+				StartX = Event.getRawX();
+				StartY = Event.getRawY();
+				Sliding = false;
+				if (Speed != null) Speed.recycle();
+				Speed = android.view.VelocityTracker.obtain();
+				Card.animate().cancel();
+				Card.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110).setInterpolator(Look.Ease).start();
+			}
+
+			if (Speed != null) Speed.addMovement(Event);
+			float Across = Event.getRawX() - StartX;
+			if (Action == MotionEvent.ACTION_MOVE && !Sliding && Math.abs(Across) > Slop * 1.5f && Math.abs(Across) > Math.abs(Event.getRawY() - StartY) * 1.4f) {
+				Sliding = true;
+				Card.setPressed(false);
+				MotionEvent Cancel = MotionEvent.obtain(Event);
+				Cancel.setAction(MotionEvent.ACTION_CANCEL);
+				Card.onTouchEvent(Cancel);
+				Cancel.recycle();
+				if (Card.getParent() != null) Card.getParent().requestDisallowInterceptTouchEvent(true);
+			}
+
+			if (Sliding && Action == MotionEvent.ACTION_MOVE) {
+				Card.setTranslationX(Across);
+				Card.setAlpha(Math.max(0.2f, 1f - Math.abs(Across) / Math.max(1f, Card.getWidth())));
+				return true;
+			}
+
+			if (Action == MotionEvent.ACTION_UP || Action == MotionEvent.ACTION_CANCEL) {
+				Card.animate().scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(Look.Spring).start();
+				float Fling = 0;
+				if (Speed != null) {
+					Speed.computeCurrentVelocity(1000);
+					Fling = Speed.getXVelocity();
+					Speed.recycle();
+					Speed = null;
+				}
+
+				if (!Sliding) return false;
+
+				Sliding = false;
+				boolean Away = Math.abs(Across) > Card.getWidth() * 0.35f || (Math.abs(Fling) > 1200 && Math.signum(Fling) == Math.signum(Across));
+				if (Away) {
+					float Side = Math.signum(Across == 0 ? Fling : Across);
+					Card.animate().translationX(Side * Card.getWidth() * 1.1f).alpha(0f).setDuration(200).setInterpolator(Look.Ease).withEndAction(() -> {
+						Owner.Music.Clear();
+						Card.setTranslationX(0f);
+						Card.setAlpha(1f);
+					}).start();
+				} else {
+					Card.animate().translationX(0f).alpha(1f).setDuration(320).setInterpolator(Look.Spring).start();
+				}
+
+				return true;
+			}
+
+			return Sliding;
 		}
 	}
 

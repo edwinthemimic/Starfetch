@@ -879,6 +879,58 @@ public final class Player {
 		return Result;
 	}
 
+	public void Clear() {
+		// --> Note: swiping the mini player away: stops, forgets the queue and takes down the notification
+		WantPlay = false;
+		Playing = false;
+		Ramping = false;
+		DropComing();
+		ReleaseLeaving();
+		Release();
+		Noisy(false);
+		Audio.abandonAudioFocusRequest(Focus);
+		Queue = new ArrayList<>();
+		Original = new ArrayList<>();
+		Index = -1;
+		PendingSeek = 0;
+		CurrentArt = null;
+		SaveQueue();
+		Saved.edit().putInt("Position", 0).apply();
+		Session.setActive(false);
+		Notify();
+	}
+
+	public void Remove(java.util.Collection<String> Paths) {
+		if (Queue.isEmpty()) return;
+
+		Song Was = Current();
+		boolean WasPlaying = Playing;
+		List<Song> Kept = new ArrayList<>();
+		for (Song Item : Queue) if (!Paths.contains(Item.Path)) Kept.add(Item);
+		List<Song> KeptOriginal = new ArrayList<>();
+		for (Song Item : Original) if (!Paths.contains(Item.Path)) KeptOriginal.add(Item);
+		if (Kept.isEmpty()) {
+			Clear();
+			return;
+		}
+
+		boolean CurrentGone = Was != null && Paths.contains(Was.Path);
+		int NewIndex = CurrentGone ? Math.min(Index, Kept.size() - 1) : Kept.indexOf(Was);
+		for (int Step = 0; CurrentGone && Step < Index && Step < Queue.size(); Step++) {
+			if (Paths.contains(Queue.get(Step).Path)) NewIndex = Math.max(0, NewIndex - 1);
+		}
+
+		Queue = Kept;
+		Original = KeptOriginal;
+		Index = Math.max(0, NewIndex);
+		if (CurrentGone) Load(WasPlaying, 0);
+		else {
+			DropComing();
+			SaveQueue();
+			Notify();
+		}
+	}
+
 	public void Stop() {
 		Pause();
 		DropComing();

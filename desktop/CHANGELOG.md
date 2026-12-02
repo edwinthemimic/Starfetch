@@ -1,5 +1,11 @@
 # Starfetch changes
 
+## 1.12.0 (Android)
+- Starfetch Music: slide the mini player left or right to stop the music and put it away (the notification goes too). A tap still opens the player.
+- Remove songs: ⋮ → Remove from library takes a song out of Starfetch Music but leaves the file; Delete from phone deletes the file for good (Android may ask you to confirm for songs other apps saved). Albums and artists have the same options for all their songs.
+- Removed songs stay out even when Android lists them again, until you bring them back (Playback settings → Removed songs) or download them again.
+- New songs on your phone show up by themselves: the library refreshes when Android adds music and whenever you come back to the app.
+
 ## 1.11.1 (Android) / 1.9.1
 - Security: update packages are now signed. Starfetch only installs a package whose files match a list signed with Starfetch's own key, whether it comes from GitHub or your Downloads folder, so a look-alike or altered Starfetch.zip can't be installed.
 - Security: the yt-dlp, gallery-dl and Deno downloads on the Diagnostics page are checked against the checksums their makers publish before they're used.

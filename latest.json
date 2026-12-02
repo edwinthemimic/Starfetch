@@ -1,0 +1,17 @@
+{
+ "Desktop": {
+  "Version": "1.9.1",
+  "Url": "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/updates/Starfetch.zip",
+  "Sha256": "d3dd4d9a67d9080d1ec55a18d1da5338b7e8b987391c6e3f99b66a717266ef71",
+  "Size": 221063,
+  "Notes": "- Security: update packages are now signed. Starfetch only installs a package whose files match a list signed with Starfetch's own key, whether it comes from GitHub or your Downloads folder, so a look-alike or altered Starfetch.zip can't be installed.\n- Security: the yt-dlp, gallery-dl and Deno downloads on the Diagnostics page are checked against the checksums their makers publish before they're used.\n- Security: the local server that plays previews uses a random, unguessable link for each file and only answers this computer, so web pages and other programs can't read your files through it.\n- Security (Android): plain unencrypted web traffic is only allowed to the app's own engine, the updater only downloads from Starfetch's GitHub, and the engine refuses requests sent under other host names."
+ },
+ "Android": {
+  "VersionCode": 20,
+  "VersionName": "1.13.0",
+  "Url": "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/updates/Starfetch.apk",
+  "Sha256": "4c0b9e53611bb26b4a1b14108ad8cd28ab146b94f82f853732cc7c707dc4caff",
+  "Size": 55525987,
+  "Notes": "- Downloads keep going when you close Starfetch or Starfetch Music, or swipe them away. A \"Downloading\" notification shows what's being saved and how far along it is, and goes away by itself when everything's done.\n- Songs and videos that finish while the app is closed still show up in your gallery and music library, and \"Also make a playlist\" still makes the playlist.\n- Android 13 and newer ask once to show notifications, so you can see download progress."
+ }
+}

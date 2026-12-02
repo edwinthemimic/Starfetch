@@ -1,5 +1,10 @@
 # Starfetch changes
 
+## 1.13.0 (Android)
+- Downloads keep going when you close Starfetch or Starfetch Music, or swipe them away. A "Downloading" notification shows what's being saved and how far along it is, and goes away by itself when everything's done.
+- Songs and videos that finish while the app is closed still show up in your gallery and music library, and "Also make a playlist" still makes the playlist.
+- Android 13 and newer ask once to show notifications, so you can see download progress.
+
 ## 1.12.0 (Android)
 - Starfetch Music: slide the mini player left or right to stop the music and put it away (the notification goes too). A tap still opens the player.
 - Remove songs: ⋮ → Remove from library takes a song out of Starfetch Music but leaves the file; Delete from phone deletes the file for good (Android may ask you to confirm for songs other apps saved). Albums and artists have the same options for all their songs.

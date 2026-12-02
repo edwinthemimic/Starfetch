@@ -7,6 +7,8 @@
 
 	// --> Functions <--
 	async function Call(Name, Args) {
+		// --> Note: starting a download also starts the phone's download notification, which keeps it going if the app closes
+		if ((Name === "Add" || Name === "GifAddLink") && Phone && Phone.keepDownloading) Phone.keepDownloading();
 		const Response = await fetch(`/call/${Name}`, { method: "POST", headers: { "X-Token": Token, "Content-Type": "application/json" }, body: JSON.stringify(Args) });
 		const Data = await Response.json();
 		if (!Response.ok) throw new Error(Data.Error || `${Name} failed`);

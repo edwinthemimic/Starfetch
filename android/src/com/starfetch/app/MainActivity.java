@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
 	@Override
 	protected void onDestroy() {
 		// --> Note: Starfetch Music shares the engine, so it keeps running while music is downloading
-		if (isFinishing() && !com.starfetch.app.music.Downloads.Busy()) Engine.Stop();
+		if (isFinishing() && !DownloadService.Running && !com.starfetch.app.music.Downloads.Busy()) Engine.Stop();
 		super.onDestroy();
 	}
 
@@ -270,6 +270,12 @@ public class MainActivity extends Activity {
 
 	// --> Storage permission <--
 	private void AskStorage() {
+		// --> Note: Android 13+ asks before showing the download progress notification
+		if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+			requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, StorageCode);
+			return;
+		}
+
 		// --> Note: only Android 9 and 10 need this; newer versions let apps save to Download without asking
 		if (Build.VERSION.SDK_INT > 29) return;
 		if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) return;

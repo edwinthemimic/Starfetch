@@ -26,6 +26,7 @@ Events = []
 EventLock = threading.Condition()
 Answers = {}
 Scanned = set()
+JustSaved = []
 
 
 # --> Events for the Android side <--
@@ -144,9 +145,24 @@ def Patch(App):
 			Path = Entry.get("Path")
 			if Path and Path not in Scanned and os.path.isfile(Path):
 				Scanned.add(Path)
+				JustSaved.append(Path)
 				PushEvent("scan", Path=Path)
 
 		return Result
+
+	def PhoneBusy(Self):
+		# --> Note: read every few seconds by the phone's download notification
+		Ended = ("Done", "Failed", "Cancelled", "Skipped")
+		with Self._Lock:
+			Active = [Item for Item in Self._Items if Item.get("Status") not in Ended and Item.get("Kind") != "Gif"]
+			Current = next((Item for Item in Active if Item.get("Status") != "Queued"), Active[0] if Active else None)
+			Saved = list(JustSaved)
+			JustSaved.clear()
+
+		Title = Current and (Current.get("Current") or Current.get("Title") or Current.get("Url"))
+		return {"Active": len(Active), "Title": Title, "Percent": Current and Current.get("Percent"), "Saved": Saved}
+
+	App.Api.PhoneBusy = PhoneBusy
 
 	def FindSite(Kind):
 		Kind = next((Key for Key in App.GallerySites if Key.lower() == str(Kind).lower()), "X")

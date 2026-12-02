@@ -87,6 +87,7 @@ public final class Downloads {
 	// --> Adding links <--
 	public static void Start(Context Where, List<String> Links, boolean MakePlaylist) {
 		Context App = Where.getApplicationContext();
+		com.starfetch.app.DownloadService.Keep(Where);
 		List<Job> Waiting = new ArrayList<>();
 		for (String Link : Links) {
 			Job Item = new Job();
@@ -217,6 +218,13 @@ public final class Downloads {
 	private static void Scan(Context App, Job Item) {
 		// --> Note: new songs are added to Android's media list, then the library reloads and shows them
 		List<String> Paths = new ArrayList<>(Item.Files);
+		if (!Paths.isEmpty()) {
+			// --> Note: done here (not on the screen) so it happens even when the app was closed during the download
+			Playlists Lists = Playlists.Get(App);
+			Lists.Unhide(Paths);
+			if (Item.MakePlaylist) Lists.Create(Item.Title == null || Item.Title.startsWith("http") ? "Downloaded songs" : Item.Title, Paths);
+		}
+
 		if (Paths.isEmpty()) {
 			Main.post(() -> {
 				for (Listener Who : Listeners) Who.Finished(Item, Paths);

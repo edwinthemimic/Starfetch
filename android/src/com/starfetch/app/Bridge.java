@@ -131,6 +131,12 @@ public final class Bridge {
 		});
 	}
 
+	// --> Downloads that keep going in the background <--
+	@JavascriptInterface
+	public void keepDownloading() {
+		Owner.runOnUiThread(() -> DownloadService.Keep(Owner));
+	}
+
 	// --> Updates <--
 	@JavascriptInterface
 	public void checkUpdate() {

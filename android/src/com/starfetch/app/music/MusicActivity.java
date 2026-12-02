@@ -1827,13 +1827,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 	@Override
 	public void Finished(Downloads.Job Done, List<String> Paths) {
-		// --> Note: downloading a song again brings it back, even if you had removed it before
-		if (!Paths.isEmpty()) Lists.Unhide(Paths);
-		if (!Paths.isEmpty() && Done.MakePlaylist) {
-			String Name = Done.Title == null || Done.Title.startsWith("http") ? "Downloaded songs" : Done.Title;
-			Lists.Create(Name, Paths);
-		}
-
+		// --> Note: the playlist itself was already made by Downloads, so this only tells you and refreshes
 		if (!Paths.isEmpty()) Toast.makeText(this, "Saved " + Count(Paths.size()) + (Done.MakePlaylist ? " and made a playlist" : ""), Toast.LENGTH_LONG).show();
 		Art.Forget();
 		Main.removeCallbacks(Reload);

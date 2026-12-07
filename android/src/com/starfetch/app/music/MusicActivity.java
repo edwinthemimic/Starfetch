@@ -101,6 +101,17 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 	// --> Lyrics views <--
 	private ScrollView NowScroll;
+	private View LyricsHolder;
+	private Song RemixBeat;
+	private Song RemixVocal;
+	private LinearLayout RemixBeatCard;
+	private LinearLayout RemixVocalCard;
+	private TextView RemixStatus;
+	private ProgressBar RemixBar;
+	private LinearLayout RemixResult;
+	private TextView RemixMake;
+	private Remix.Made RemixPlayed;
+	private final Remix.Watcher RemixWatcher = this::RefreshRemix;
 	private LinearLayout LyricsCard;
 	private FrameLayout LyricsWindow;
 	private LinearLayout LyricsCardLines;
@@ -194,6 +205,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		super.onResume();
 		Music.Listen(this);
 		Downloads.Listen(this);
+		Remix.Watch(RemixWatcher);
 		Resumed = true;
 		com.starfetch.app.Updater.Check(this, false);
 		// --> Note: songs added to the phone while the app was closed show up when you come back
@@ -208,6 +220,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	protected void onPause() {
 		Music.Unlisten(this);
 		Downloads.Unlisten(this);
+		Remix.Unwatch(RemixWatcher);
 		Main.removeCallbacks(Ticker);
 		Resumed = false;
 		Content.removeCallbacks(Frame);
@@ -478,7 +491,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		});
 		Top.addView(Add);
 		ImageView Gear = Look.Icon(this, R.drawable.ic_settings, 24, Color.WHITE);
-		Gear.setOnClickListener(Target -> ShowPlayback());
+		Gear.setOnClickListener(Target -> OpenPage(BuildSettings()));
 		Top.addView(Gear);
 		Page.addView(Top);
 
@@ -501,6 +514,12 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		}
 
 		Page.addView(ShuffleRow);
+		LinearLayout RemixRow = new LinearLayout(this);
+		RemixRow.setPadding(Dp(16), 0, Dp(16), Dp(14));
+		TextView RemixButton = Look.Button(this, "Remix two songs", R.drawable.ic_remix, false);
+		RemixButton.setOnClickListener(Target -> OpenPage(BuildRemix()));
+		RemixRow.addView(RemixButton, new LinearLayout.LayoutParams(-1, -2));
+		Page.addView(RemixRow);
 
 		// --> Quick picks: two columns of the things you're most likely to want
 		List<Source> Quick = new ArrayList<>();
@@ -2339,6 +2358,9 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		LinearLayout Holder = new LinearLayout(this);
 		Holder.setPadding(Dp(16), 0, Dp(16), Dp(40));
 		Holder.addView(LyricsCard, new LinearLayout.LayoutParams(-1, -2));
+		// --> Note: hidden along with the card, so a song without lyrics leaves nothing to scroll down to
+		Holder.setVisibility(View.GONE);
+		LyricsHolder = Holder;
 		return Holder;
 	}
 
@@ -2448,6 +2470,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		LyricsCardLines.setTranslationY(0);
 		boolean Has = Words != null && !Words.Empty();
 		LyricsCard.setVisibility(Has ? View.VISIBLE : View.GONE);
+		LyricsHolder.setVisibility(Has ? View.VISIBLE : View.GONE);
+		if (!Has) NowScroll.scrollTo(0, 0);
 		LyricsButton.setVisibility(Has ? View.VISIBLE : View.GONE);
 		Song Item = Music.Current();
 		LyricsFullTitle.setText(Item == null ? "" : Item.Title);
@@ -2535,14 +2559,56 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		}
 	}
 
-	// --> Playback settings: crossfade, gapless, soft pause <--
-	private void ShowPlayback() {
-		Sheet Menu = new Sheet(this).Header(null, 0, "Playback", "How songs flow into each other");
+	// --> Pages opened on top of a tab: settings and remix <--
+	void OpenPage(View Page) {
+		Stack.add(Page);
+		Motion = 1;
+		ShowContent();
+	}
+
+	private LinearLayout PageStart(ScrollView Scroller, String Title) {
+		Scroller.setVerticalScrollBarEnabled(false);
+		LinearLayout Page = new LinearLayout(this);
+		Page.setOrientation(LinearLayout.VERTICAL);
+		Page.setPadding(0, 0, 0, Dp(28));
+		Scroller.addView(Page);
+		LinearLayout Bar = new LinearLayout(this);
+		Bar.setGravity(Gravity.CENTER_VERTICAL);
+		Bar.setPadding(Dp(4), Dp(4), Dp(16), Dp(4));
+		ImageView Back = Look.Icon(this, R.drawable.ic_arrow_back, 24, Color.WHITE);
+		Back.setOnClickListener(Target -> onBackPressed());
+		Bar.addView(Back);
+		TextView Name = Look.Text(this, Title, 22, Color.WHITE, 800);
+		Name.setPadding(Dp(6), 0, 0, 0);
+		Bar.addView(Name);
+		Page.addView(Bar);
+		return Page;
+	}
+
+	private TextView Heading(String Title) {
+		TextView Label = Look.Text(this, Title.toUpperCase(Locale.ROOT), 12, Accent, 750);
+		Label.setLetterSpacing(0.08f);
+		Label.setPadding(Dp(20), Dp(22), Dp(20), Dp(4));
+		return Label;
+	}
+
+	private LinearLayout Group() {
 		LinearLayout Box = new LinearLayout(this);
 		Box.setOrientation(LinearLayout.VERTICAL);
-		Box.setPadding(Dp(20), Dp(8), Dp(20), Dp(8));
+		Box.setPadding(Dp(20), 0, Dp(20), 0);
+		return Box;
+	}
+
+	// --> Settings <--
+	private View BuildSettings() {
+		ScrollView Scroller = new ScrollView(this);
+		LinearLayout Page = PageStart(Scroller, "Settings");
+
+		Page.addView(Heading("Playback"));
+		LinearLayout Box = Group();
 		LinearLayout Top = new LinearLayout(this);
 		Top.setGravity(Gravity.CENTER_VERTICAL);
+		Top.setPadding(0, Dp(12), 0, 0);
 		Top.addView(Look.Text(this, "Crossfade", 16, Color.WHITE, 650), new LinearLayout.LayoutParams(0, -2, 1));
 		TextView Value = Look.Text(this, "", 14, Accent, 700);
 		Top.addView(Value);
@@ -2561,9 +2627,14 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Box.addView(Fade, new LinearLayout.LayoutParams(-1, -2));
 		Box.addView(Toggle("Gapless playback", "No silence between songs when crossfade is off or a song is too short to blend", Music.Gapless, On -> Music.SetGapless(On)));
 		Box.addView(Toggle("Soft pause", "Fades the music out and back in when you pause and play", Music.SoftPause, On -> Music.SetSoftPause(On)));
+		Box.addView(Toggle("Previous restarts the song first", "Off: Previous always goes to the song before. On: it rewinds a song that's past 3 seconds, and a second press goes back", Music.RestartFirst, On -> Music.SetRestartFirst(On)));
+		Page.addView(Box);
+
+		Page.addView(Heading("Library"));
+		LinearLayout Shelf = Group();
 		LinearLayout HiddenRow = new LinearLayout(this);
 		HiddenRow.setGravity(Gravity.CENTER_VERTICAL);
-		HiddenRow.setPadding(0, Dp(16), 0, Dp(4));
+		HiddenRow.setPadding(0, Dp(12), 0, Dp(4));
 		LinearLayout HiddenWords = new LinearLayout(this);
 		HiddenWords.setOrientation(LinearLayout.VERTICAL);
 		HiddenWords.addView(Look.Text(this, "Removed songs", 16, Color.WHITE, 650));
@@ -2573,16 +2644,383 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		HiddenRow.addView(HiddenWords, new LinearLayout.LayoutParams(0, -2, 1));
 		if (!Lists.Hidden.isEmpty()) {
 			Look.Press(HiddenRow);
-			HiddenRow.setOnClickListener(Target -> {
-				Menu.Close();
-				ShowHidden();
-			});
+			HiddenRow.setOnClickListener(Target -> ShowHidden());
 		}
 
-		Box.addView(HiddenRow);
-		Box.addView(Toggle("Previous restarts the song first", "Off: Previous always goes to the song before. On: it rewinds a song that's past 3 seconds, and a second press goes back", Music.RestartFirst, On -> Music.SetRestartFirst(On)));
-		Menu.AddView(Box);
+		Shelf.addView(HiddenRow);
+		Page.addView(Shelf);
+
+		Page.addView(Heading("About"));
+		LinearLayout Facts = Group();
+		Facts.addView(Fact("Your version", com.starfetch.app.Updater.CurrentName(this) + "  ·  build " + com.starfetch.app.Updater.CurrentCode(this)));
+		LinearLayout LatestRow = Fact("Newest on GitHub", "Checking…");
+		TextView Latest = (TextView) ((LinearLayout) LatestRow.getChildAt(0)).getChildAt(1);
+		Facts.addView(LatestRow);
+		TextView Verdict = Look.Text(this, "", 14, Muted, 600);
+		Verdict.setPadding(0, Dp(14), 0, Dp(12));
+		Facts.addView(Verdict);
+		LinearLayout Buttons = new LinearLayout(this);
+		TextView Again = Look.Button(this, "Check again", 0, false);
+		TextView Update = Look.Button(this, "Update now", R.drawable.ic_download, true);
+		Update.setVisibility(View.GONE);
+		Buttons.addView(Again);
+		Buttons.addView(Look.Gap(this, 10, 1));
+		Buttons.addView(Update);
+		Facts.addView(Buttons);
+		TextView Where = Look.Text(this, "Starfetch also checks by itself every few hours when it opens, and installs new versions from github.com/acecriticemail-ai/Starfetch.", 12.5f, Look.Faint, 450);
+		Where.setPadding(0, Dp(16), 0, 0);
+		Facts.addView(Where);
+		Page.addView(Facts);
+		Again.setOnClickListener(Target -> CheckLatest(Latest, Verdict, Update));
+		Update.setOnClickListener(Target -> {
+			Verdict.setText("Downloading the update…");
+			com.starfetch.app.Updater.Check(this, true);
+		});
+		CheckLatest(Latest, Verdict, Update);
+		return Scroller;
+	}
+
+	// --> Remix <--
+	private View BuildRemix() {
+		if (RemixBeat == null || RemixVocal == null) {
+			Song[] Pair = Remix.RandomPair(Songs.Songs, RemixBeat, RemixVocal);
+			if (Pair != null) {
+				RemixBeat = Pair[0];
+				RemixVocal = Pair[1];
+			}
+		}
+
+		ScrollView Scroller = new ScrollView(this);
+		LinearLayout Page = PageStart(Scroller, "Remix");
+		TextView Intro = Look.Text(this, "The instrumental from one song with the vocals from another. The vocals are sped up or slowed down to the instrumental's BPM (without changing their pitch) and lined up on its beat.", 13.5f, Muted, 450);
+		Intro.setPadding(Dp(20), Dp(2), Dp(20), Dp(14));
+		Page.addView(Intro);
+		if (RemixBeat == null || RemixVocal == null) {
+			TextView Nothing = Look.Text(this, "Add at least two songs to your library to make a remix.", 15, Color.WHITE, 600);
+			Nothing.setPadding(Dp(20), Dp(10), Dp(20), 0);
+			Page.addView(Nothing);
+			return Scroller;
+		}
+
+		RemixBeatCard = PickCard("Instrumental from", true);
+		Page.addView(RemixBeatCard);
+		ImageView Swap = Look.Icon(this, R.drawable.ic_swap, 24, Color.WHITE);
+		Swap.setOnClickListener(Target -> {
+			Song Keep = RemixBeat;
+			RemixBeat = RemixVocal;
+			RemixVocal = Keep;
+			FillPick(RemixBeatCard, RemixBeat);
+			FillPick(RemixVocalCard, RemixVocal);
+		});
+		LinearLayout.LayoutParams SwapPlace = new LinearLayout.LayoutParams(-2, -2);
+		SwapPlace.gravity = Gravity.CENTER_HORIZONTAL;
+		Page.addView(Swap, SwapPlace);
+		RemixVocalCard = PickCard("Vocals from", false);
+		Page.addView(RemixVocalCard);
+
+		LinearLayout Buttons = new LinearLayout(this);
+		Buttons.setPadding(Dp(16), Dp(18), Dp(16), 0);
+		TextView Random = Look.Button(this, "Randomize", R.drawable.ic_shuffle, false);
+		Random.setOnClickListener(Target -> {
+			Song[] Pair = Remix.RandomPair(Songs.Songs, null, null);
+			if (Pair == null) return;
+
+			RemixBeat = Pair[0];
+			RemixVocal = Pair[1];
+			FillPick(RemixBeatCard, RemixBeat);
+			FillPick(RemixVocalCard, RemixVocal);
+		});
+		Buttons.addView(Random, new LinearLayout.LayoutParams(0, -2, 1));
+		Buttons.addView(Look.Gap(this, 10, 1));
+		RemixMake = Look.Button(this, "Make remix", R.drawable.ic_remix, true);
+		RemixMake.setOnClickListener(Target -> {
+			if (Remix.Busy) return;
+
+			Remix.Start(this, RemixBeat, RemixVocal);
+		});
+		Buttons.addView(RemixMake, new LinearLayout.LayoutParams(0, -2, 1));
+		Page.addView(Buttons);
+
+		RemixStatus = Look.Text(this, "", 13.5f, Muted, 500);
+		RemixStatus.setPadding(Dp(20), Dp(14), Dp(20), Dp(6));
+		Page.addView(RemixStatus);
+		RemixBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+		RemixBar.setMax(1000);
+		RemixBar.setProgressTintList(ColorStateList.valueOf(Accent));
+		RemixBar.setIndeterminateTintList(ColorStateList.valueOf(Accent));
+		RemixBar.setProgressBackgroundTintList(ColorStateList.valueOf(0x22FFFFFF));
+		LinearLayout.LayoutParams BarPlace = new LinearLayout.LayoutParams(-1, Dp(6));
+		BarPlace.leftMargin = Dp(20);
+		BarPlace.rightMargin = Dp(20);
+		Page.addView(RemixBar, BarPlace);
+		RemixResult = new LinearLayout(this);
+		RemixResult.setOrientation(LinearLayout.VERTICAL);
+		Page.addView(RemixResult);
+		TextView Note = Look.Text(this, "Works best when the singer is in the middle of the mix, as in most songs. Vocals are pulled out with the same trick karaoke apps use, so drums in the middle can come along with them and a little of the original voice can stay in the instrumental.", 12.5f, Look.Faint, 450);
+		Note.setPadding(Dp(20), Dp(18), Dp(20), 0);
+		Page.addView(Note);
+		FillPick(RemixBeatCard, RemixBeat);
+		FillPick(RemixVocalCard, RemixVocal);
+		RefreshRemix();
+		return Scroller;
+	}
+
+	private LinearLayout PickCard(String Label, boolean IsBeat) {
+		LinearLayout Card = new LinearLayout(this);
+		Card.setGravity(Gravity.CENTER_VERTICAL);
+		Card.setBackground(Look.Round(Look.Surface, Dp(12)));
+		Card.setPadding(Dp(12), Dp(12), Dp(4), Dp(12));
+		ImageView Cover = Look.Art(this, 6);
+		Card.addView(Cover, new LinearLayout.LayoutParams(Dp(56), Dp(56)));
+		LinearLayout Words = new LinearLayout(this);
+		Words.setOrientation(LinearLayout.VERTICAL);
+		Words.setPadding(Dp(12), 0, Dp(4), 0);
+		TextView Kind = Look.Line(this, Label.toUpperCase(Locale.ROOT), 11, Accent, 750);
+		Kind.setLetterSpacing(0.08f);
+		Words.addView(Kind);
+		TextView Name = Look.Line(this, "", 15.5f, Color.WHITE, 650);
+		Name.setPadding(0, Dp(4), 0, 0);
+		Words.addView(Name);
+		TextView Sub = Look.Line(this, "", 13, Muted, 500);
+		Sub.setPadding(0, Dp(3), 0, 0);
+		Words.addView(Sub);
+		Card.addView(Words, new LinearLayout.LayoutParams(0, -2, 1));
+		ImageView Dice = Look.Icon(this, R.drawable.ic_shuffle, 22, Muted);
+		Dice.setOnClickListener(Target -> {
+			// --> Note: a new random pick for just this side
+			Song[] Pair = Remix.RandomPair(Songs.Songs, IsBeat ? null : RemixBeat, IsBeat ? RemixVocal : null);
+			if (Pair == null) return;
+
+			if (IsBeat) RemixBeat = Pair[0];
+			else RemixVocal = Pair[1];
+			FillPick(Card, IsBeat ? RemixBeat : RemixVocal);
+		});
+		Card.addView(Dice);
+		Look.Press(Card);
+		Card.setOnClickListener(Target -> PickSong(IsBeat));
+		LinearLayout.LayoutParams Place = new LinearLayout.LayoutParams(-1, -2);
+		Place.leftMargin = Dp(16);
+		Place.rightMargin = Dp(16);
+		Card.setLayoutParams(Place);
+		return Card;
+	}
+
+	private void FillPick(LinearLayout Card, Song Item) {
+		if (Card == null || Item == null) return;
+
+		ImageView Cover = (ImageView) Card.getChildAt(0);
+		LinearLayout Words = (LinearLayout) Card.getChildAt(1);
+		Art.Into(Cover, Item, 160, R.drawable.ic_note);
+		((TextView) Words.getChildAt(1)).setText(Item.Title);
+		double Bpm = Remix.KnownBpm(this, Item);
+		String Extra = (Item.Duration > 0 ? " · " + Song.Time(Item.Duration) : "") + (Bpm > 0 ? " · " + Math.round(Bpm) + " BPM" : "");
+		((TextView) Words.getChildAt(2)).setText(Item.Artist + Extra);
+	}
+
+	private void PickSong(boolean IsBeat) {
+		Sheet Menu = new Sheet(this).Header(null, 0, IsBeat ? "Instrumental from" : "Vocals from", "Pick a song");
+		EditText Search = new EditText(this);
+		Search.setHint("Search your songs");
+		Search.setHintTextColor(Look.Faint);
+		Search.setTextColor(Color.WHITE);
+		Search.setTextSize(15);
+		Search.setSingleLine(true);
+		Search.setBackground(Look.Round(Look.Raised, Dp(10)));
+		Search.setPadding(Dp(14), Dp(10), Dp(14), Dp(10));
+		LinearLayout.LayoutParams SearchPlace = new LinearLayout.LayoutParams(-1, -2);
+		SearchPlace.leftMargin = Dp(16);
+		SearchPlace.rightMargin = Dp(16);
+		SearchPlace.bottomMargin = Dp(8);
+		Search.setLayoutParams(SearchPlace);
+		Menu.AddView(Search);
+		LinearLayout Results = new LinearLayout(this);
+		Results.setOrientation(LinearLayout.VERTICAL);
+		Menu.AddView(Results);
+		Runnable Fill = () -> {
+			Results.removeAllViews();
+			String Wanted = Search.getText().toString().trim().toLowerCase(Locale.ROOT);
+			int Shown = 0;
+			for (Song Item : Songs.Songs) {
+				if (Shown >= 60) break;
+				if (!Wanted.isEmpty() && !Item.Search.contains(Wanted)) continue;
+
+				Shown++;
+				LinearLayout Row = new LinearLayout(this);
+				Row.setGravity(Gravity.CENTER_VERTICAL);
+				Row.setPadding(Dp(20), Dp(8), Dp(20), Dp(8));
+				ImageView Cover = Look.Art(this, 4);
+				Art.Into(Cover, Item, 160, R.drawable.ic_note);
+				Row.addView(Cover, new LinearLayout.LayoutParams(Dp(44), Dp(44)));
+				LinearLayout Words = new LinearLayout(this);
+				Words.setOrientation(LinearLayout.VERTICAL);
+				Words.setPadding(Dp(12), 0, 0, 0);
+				Words.addView(Look.Line(this, Item.Title, 15, Color.WHITE, 550));
+				TextView Under = Look.Line(this, Item.Artist + (Item.Duration > 0 ? " · " + Song.Time(Item.Duration) : ""), 13, Muted, 450);
+				Under.setPadding(0, Dp(3), 0, 0);
+				Words.addView(Under);
+				Row.addView(Words, new LinearLayout.LayoutParams(0, -2, 1));
+				Look.Press(Row);
+				Row.setOnClickListener(Tap -> {
+					Menu.Close();
+					if (IsBeat) RemixBeat = Item;
+					else RemixVocal = Item;
+					FillPick(IsBeat ? RemixBeatCard : RemixVocalCard, Item);
+				});
+				Results.addView(Row);
+			}
+
+			if (Shown == 0) {
+				TextView None = Look.Text(this, "No songs match.", 14, Muted, 500);
+				None.setPadding(Dp(20), Dp(12), Dp(20), Dp(12));
+				Results.addView(None);
+			}
+		};
+		Search.addTextChangedListener(new Typing(Fill));
+		Fill.run();
 		Menu.Show();
+	}
+
+	static final class Typing implements android.text.TextWatcher {
+		private final Runnable Then;
+
+		Typing(Runnable Then) {
+			this.Then = Then;
+		}
+
+		@Override
+		public void beforeTextChanged(CharSequence Text, int Start, int Count, int After) {
+		}
+
+		@Override
+		public void onTextChanged(CharSequence Text, int Start, int Before, int Count) {
+		}
+
+		@Override
+		public void afterTextChanged(android.text.Editable Text) {
+			Then.run();
+		}
+	}
+
+	private void RefreshRemix() {
+		// --> Note: a finished remix starts playing by itself, once
+		Remix.Made Done = Remix.Last;
+		if (!Remix.Busy && Done != null && Done != RemixPlayed && Remix.Problem.isEmpty()) {
+			RemixPlayed = Done;
+			Music.PlayAlone(Done.Playable, "Remix", "Remix");
+		}
+
+		if (RemixStatus == null) return;
+
+		RemixMake.setAlpha(Remix.Busy ? 0.5f : 1f);
+		RemixMake.setText(Remix.Busy ? "Making…" : "Make remix");
+		if (Remix.Busy) {
+			RemixStatus.setText(Remix.Step + (Remix.Progress >= 0 ? "  ·  " + Math.round(Remix.Progress * 100) + "%" : ""));
+			RemixStatus.setTextColor(Muted);
+			RemixBar.setVisibility(View.VISIBLE);
+			RemixBar.setIndeterminate(Remix.Progress < 0);
+			if (Remix.Progress >= 0) RemixBar.setProgress(Math.round(Remix.Progress * 1000));
+		} else {
+			RemixBar.setVisibility(View.GONE);
+			RemixStatus.setText(Remix.Problem);
+			RemixStatus.setTextColor(Look.Danger);
+			RemixStatus.setVisibility(Remix.Problem.isEmpty() ? View.GONE : View.VISIBLE);
+		}
+
+		if (Remix.Busy) RemixStatus.setVisibility(View.VISIBLE);
+		RemixResult.removeAllViews();
+		if (Done == null) return;
+
+		LinearLayout Card = new LinearLayout(this);
+		Card.setOrientation(LinearLayout.VERTICAL);
+		Card.setBackground(Look.Round(Look.Surface, Dp(12)));
+		Card.setPadding(Dp(16), Dp(14), Dp(16), Dp(16));
+		TextView Kind = Look.Line(this, "LAST REMIX", 11, Accent, 750);
+		Kind.setLetterSpacing(0.08f);
+		Card.addView(Kind);
+		TextView Name = Look.Text(this, Done.Playable.Title, 16, Color.WHITE, 700);
+		Name.setPadding(0, Dp(6), 0, 0);
+		Card.addView(Name);
+		TextView By = Look.Line(this, Done.Playable.Artist, 13, Muted, 500);
+		By.setPadding(0, Dp(3), 0, 0);
+		Card.addView(By);
+		TextView Speed = Look.Text(this, TempoLine(Done), 13, Color.WHITE, 500);
+		Speed.setPadding(0, Dp(10), 0, Dp(12));
+		Card.addView(Speed);
+		LinearLayout Buttons = new LinearLayout(this);
+		TextView Play = Look.Button(this, "Play", R.drawable.ic_play, true);
+		Play.setOnClickListener(Target -> {
+			if (Done.Output.isFile()) Music.PlayAlone(Done.Playable, "Remix", "Remix");
+		});
+		Buttons.addView(Play, new LinearLayout.LayoutParams(0, -2, 1));
+		Buttons.addView(Look.Gap(this, 10, 1));
+		TextView Keep = Look.Button(this, Done.Saved ? "Saved" : "Save to library", Done.Saved ? 0 : R.drawable.ic_download, false);
+		Keep.setAlpha(Done.Saved ? 0.6f : 1f);
+		Keep.setOnClickListener(Target -> {
+			if (Done.Saved) return;
+
+			Keep.setText("Saving…");
+			Remix.Save(this, Done, () -> {
+				if (Done.Saved) Toast.makeText(this, "Saved to Download/Starfetch/Remixes", Toast.LENGTH_SHORT).show();
+				LoadLibrary();
+				RefreshRemix();
+			});
+		});
+		Buttons.addView(Keep, new LinearLayout.LayoutParams(0, -2, 1));
+		Card.addView(Buttons);
+		LinearLayout.LayoutParams Place = new LinearLayout.LayoutParams(-1, -2);
+		Place.leftMargin = Dp(16);
+		Place.rightMargin = Dp(16);
+		Place.topMargin = Dp(18);
+		RemixResult.addView(Card, Place);
+	}
+
+	private static String TempoLine(Remix.Made Done) {
+		long Beat = Math.round(Done.BeatBpm);
+		long Vocal = Math.round(Done.VocalBpm);
+		double Change = Done.Ratio - 1;
+		String How;
+		if (Math.abs(Change) < 0.004) How = "already at the same tempo";
+		else How = (Change > 0 ? "sped up " : "slowed down ") + Math.max(1, Math.round(Math.abs(Change) * 100)) + "% from " + Vocal + " BPM";
+		boolean Half = Math.abs(Done.VocalBpm * Done.Ratio - Done.BeatBpm) > 2;
+		return "Instrumental at " + Beat + " BPM. Vocals " + How + (Half ? " (matched in half or double time)" : "") + ".";
+	}
+
+	private LinearLayout Fact(String Label, String Value) {
+		LinearLayout Row = new LinearLayout(this);
+		Row.setPadding(0, Dp(12), 0, 0);
+		LinearLayout Words = new LinearLayout(this);
+		Words.setOrientation(LinearLayout.VERTICAL);
+		Words.addView(Look.Text(this, Label, 13, Muted, 500));
+		TextView Shown = Look.Text(this, Value, 16, Color.WHITE, 650);
+		Shown.setPadding(0, Dp(3), 0, 0);
+		Words.addView(Shown);
+		Row.addView(Words, new LinearLayout.LayoutParams(-1, -2));
+		return Row;
+	}
+
+	private void CheckLatest(TextView Latest, TextView Verdict, View Update) {
+		Latest.setText("Checking…");
+		Verdict.setText("");
+		Update.setVisibility(View.GONE);
+		int Mine = com.starfetch.app.Updater.CurrentCode(this);
+		com.starfetch.app.Updater.Latest((Code, Name, Problem) -> {
+			if (Problem != null) {
+				Latest.setText("Couldn't reach GitHub");
+				Verdict.setText("Check your connection and try again. (" + Problem + ")");
+				Verdict.setTextColor(Look.Danger);
+				return;
+			}
+
+			Latest.setText(Name + "  ·  build " + Code);
+			if (Code > Mine) {
+				Verdict.setText("A newer version is out.");
+				Verdict.setTextColor(Accent);
+				Update.setVisibility(View.VISIBLE);
+			} else {
+				Verdict.setText(Code == Mine ? "You're up to date." : "You're ahead of GitHub.");
+				Verdict.setTextColor(Look.Good);
+			}
+		});
 	}
 
 	interface Flip {
@@ -2895,8 +3333,10 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 	private void SongArrives() {
 		// --> Note: when the song changes, the cover and names slide and fade in rather than jumping
+		// --> Note: slides in from the right going forward and from the left going back
+		int Side = Music.Heading < 0 ? -1 : 1;
 		NowArt.setAlpha(0.25f);
-		NowArt.setTranslationX(Dp(28));
+		NowArt.setTranslationX(Side * Dp(28));
 		NowArt.animate().alpha(1f).translationX(0f).setDuration(460).setInterpolator(Look.Ease).start();
 		for (View Words : new View[] { MiniTitle, MiniArtist, NowTitle, NowArtist }) {
 			Words.setAlpha(0f);

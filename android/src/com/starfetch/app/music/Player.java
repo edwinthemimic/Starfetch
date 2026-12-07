@@ -106,6 +106,7 @@ public final class Player {
 	private boolean Restored;
 	private int PendingSeek;
 	private int Failures;
+	public int Heading = 1;
 	public String SourceKind = "";
 	public String SourceName = "";
 	public String SourceKey = "";
@@ -237,6 +238,7 @@ public final class Player {
 		Original = new ArrayList<>(Songs);
 		Queue = new ArrayList<>(Songs);
 		Index = Math.max(0, Math.min(Start, Queue.size() - 1));
+		Heading = 1;
 		if (Shuffled) {
 			// --> Note: the Shuffle button starts on a random song; tapping a song with shuffle on starts on that song
 			Shuffle = true;
@@ -273,9 +275,21 @@ public final class Player {
 		Notify();
 	}
 
+	public void PlayAlone(Song Item, String Kind, String Name) {
+		// --> Note: plays one song on its own (a fresh remix) without adding it to Jump back in
+		SourceKind = Kind;
+		SourceName = Name;
+		SourceKey = "";
+		Saved.edit().putString("SourceKind", Kind).putString("SourceName", Name).putString("SourceKey", "").apply();
+		List<Song> One = new ArrayList<>();
+		One.add(Item);
+		PlayList(One, 0, false);
+	}
+
 	public void Jump(int Target) {
 		if (Target < 0 || Target >= Queue.size()) return;
 
+		Heading = Target >= Index ? 1 : -1;
 		Index = Target;
 		Load(true, 0);
 	}
@@ -365,9 +379,18 @@ public final class Player {
 	public void Next() {
 		if (Queue.isEmpty()) return;
 
-		if (Index + 1 < Queue.size()) Index++;
-		else if (Repeat == RepeatAll) Index = 0;
-		else return;
+		Heading = 1;
+		Failures = 0;
+		if (Index + 1 < Queue.size()) {
+			Index++;
+		} else if (Repeat == RepeatAll) {
+			Index = 0;
+		} else {
+			// --> Note: Next on the last song goes back to the first one, paused, instead of doing nothing
+			Index = 0;
+			Load(false, 0);
+			return;
+		}
 
 		Load(WantPlay || Playing, 0);
 	}
@@ -381,6 +404,8 @@ public final class Player {
 			return;
 		}
 
+		Heading = -1;
+		Failures = 0;
 		Index = Index > 0 ? Index - 1 : Queue.size() - 1;
 		Load(WantPlay || Playing, 0);
 	}
@@ -398,7 +423,16 @@ public final class Player {
 		Shuffle = On;
 		Song Playing = Current();
 		if (On) {
-			ShuffleKeepingCurrent(false);
+			// --> Note: songs already played stay behind the current one, so Previous still goes back to what you heard
+			Song Now = Current();
+			List<Song> Heard = Index > 0 ? new ArrayList<>(Queue.subList(0, Index)) : new ArrayList<>();
+			List<Song> Rest = new ArrayList<>(Queue.subList(Math.max(0, Index), Queue.size()));
+			if (Now != null) Rest.remove(Now);
+			Collections.shuffle(Rest);
+			Queue = new ArrayList<>(Heard);
+			if (Now != null) Queue.add(Now);
+			Queue.addAll(Rest);
+			Index = Now == null ? 0 : Heard.size();
 		} else if (Playing != null) {
 			Queue = new ArrayList<>(Original);
 			Index = Math.max(0, Queue.indexOf(Playing));
@@ -461,7 +495,7 @@ public final class Player {
 			if (Converted == null) {
 				// --> Note: an AIFF song is converted first (a second or two), then this runs again and plays it
 				Transcode.Prepare(App, Item, Ready -> {
-					if (Current() != Item) return;
+					if (!Same(Current(), Item)) return;
 					if (Ready != null) Load(WantPlay, PendingSeek);
 					else SkipBroken();
 				});
@@ -491,13 +525,19 @@ public final class Player {
 		// --> Note: a song that can't be played (or converted) is skipped, like a missing file
 		Failures++;
 		Playing = false;
-		if (Failures < Math.min(5, Queue.size()) && Index + 1 < Queue.size()) {
-			Index++;
+		int Target = Index + Heading;
+		if (Failures < Math.min(5, Queue.size()) && Target >= 0 && Target < Queue.size()) {
+			Index = Target;
 			Load(WantPlay, 0);
 		} else {
 			Failures = 0;
 			Publish();
 		}
+	}
+
+	private static boolean Same(Song A, Song B) {
+		// --> Note: songs are compared by file, since a library refresh swaps in fresh copies of the same songs
+		return A != null && B != null && A.Path.equals(B.Path);
 	}
 
 	private void Ready(MediaPlayer Which) {
@@ -539,6 +579,7 @@ public final class Player {
 			EngineLevel = 1f;
 			ApplyVolumes();
 			Index = Next >= 0 ? Next : Index;
+			Heading = 1;
 			PendingSeek = 0;
 			LoadArt(Current());
 			SaveQueue();
@@ -578,17 +619,8 @@ public final class Player {
 			return true;
 		}
 
-		// --> Note: a missing or broken file is skipped, but not forever if every song fails
-		Failures++;
-		Playing = false;
-		if (Failures < Math.min(5, Queue.size()) && Index + 1 < Queue.size()) {
-			Index++;
-			Load(WantPlay, 0);
-		} else {
-			Failures = 0;
-			Publish();
-		}
-
+		// --> Note: a missing or broken file is skipped in the direction you were going (so Previous doesn't bounce you forward), but not forever if every song fails
+		SkipBroken();
 		return true;
 	}
 
@@ -680,7 +712,7 @@ public final class Player {
 	private void LookAhead() {
 		int Next = NextIndex();
 		Song NextSong = Next >= 0 ? Queue.get(Next) : null;
-		if (ComingSong != null && ComingSong != NextSong) DropComing();
+		if (ComingSong != null && !Same(ComingSong, NextSong)) DropComing();
 		if (NextSong == null || CrossfadeMs <= 0 && !Gapless) return;
 
 		int Length = Duration();
@@ -751,6 +783,7 @@ public final class Player {
 		ApplyVolumes();
 		Engine.start();
 		Index = Next;
+		Heading = 1;
 		FadeStart = System.currentTimeMillis();
 		FadeLength = Math.max(1000, Math.min(CrossfadeMs, Left));
 		PendingSeek = 0;
@@ -837,7 +870,7 @@ public final class Player {
 		new Thread(() -> {
 			Bitmap Found = Art.Load(App, Item, ArtSize);
 			Main.post(() -> {
-				if (Current() != Item) return;
+				if (!Same(Current(), Item)) return;
 
 				CurrentArt = Found;
 				Publish();
@@ -873,7 +906,8 @@ public final class Player {
 		for (Song Item : Queue) Paths.put(Item.Path);
 		JSONArray Before = new JSONArray();
 		for (Song Item : Original) Before.put(Item.Path);
-		Saved.edit().putString("Queue", Paths.toString()).putString("Original", Before.toString()).putInt("Index", Index).apply();
+		Song Now = Current();
+		Saved.edit().putString("Queue", Paths.toString()).putString("Original", Before.toString()).putInt("Index", Index).putString("CurrentPath", Now == null ? "" : Now.Path).apply();
 	}
 
 	private void SavePosition() {
@@ -905,6 +939,15 @@ public final class Player {
 			Original = Songs.Resolve(Strings(new JSONArray(Saved.getString("Original", "[]"))));
 			if (Original.isEmpty()) Original = new ArrayList<>(Queue);
 			Index = Math.min(Saved.getInt("Index", 0), Queue.size() - 1);
+			// --> Note: if songs before it were deleted, the saved spot is found again by its file
+			String Was = Saved.getString("CurrentPath", "");
+			for (int Step = 0; Step < Queue.size() && !Was.isEmpty(); Step++) {
+				if (Queue.get(Step).Path.equals(Was)) {
+					Index = Step;
+					break;
+				}
+			}
+
 			PendingSeek = Saved.getInt("Position", 0);
 			if (Current() != null) {
 				LoadArt(Current());

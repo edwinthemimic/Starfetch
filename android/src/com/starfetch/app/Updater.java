@@ -88,6 +88,26 @@ public final class Updater {
 		}, "updater").start();
 	}
 
+	// --> Looking without installing <--
+	public interface Answer {
+		void Got(int Code, String Name, String Problem);
+	}
+
+	public static void Latest(Answer Then) {
+		// --> Note: for the Settings page: reads the newest version on GitHub and hands it back on the main thread
+		new Thread(() -> {
+			try {
+				JSONObject Android = new JSONObject(new String(Fetch(Feed + "?t=" + System.currentTimeMillis()), StandardCharsets.UTF_8)).optJSONObject("Android");
+				int Code = Android == null ? 0 : Android.optInt("VersionCode", 0);
+				String Name = Android == null ? "" : Android.optString("VersionName", "");
+				Main.post(() -> Then.Got(Code, Name, null));
+			} catch (Exception Error) {
+				String Problem = Error.getMessage() == null ? "No connection" : Error.getMessage();
+				Main.post(() -> Then.Got(0, "", Problem));
+			}
+		}, "latest").start();
+	}
+
 	// --> Installing <--
 	private static void Install(Activity Owner, File Apk, String Name, boolean Manual) {
 		if (Owner.isFinishing()) return;
@@ -139,7 +159,7 @@ public final class Updater {
 	}
 
 	// --> Helpers <--
-	static int CurrentCode(Context Where) {
+	public static int CurrentCode(Context Where) {
 		try {
 			return Where.getPackageManager().getPackageInfo(Where.getPackageName(), 0).versionCode;
 		} catch (Exception Error) {
@@ -147,7 +167,7 @@ public final class Updater {
 		}
 	}
 
-	static String CurrentName(Context Where) {
+	public static String CurrentName(Context Where) {
 		try {
 			return Where.getPackageManager().getPackageInfo(Where.getPackageName(), 0).versionName;
 		} catch (Exception Error) {

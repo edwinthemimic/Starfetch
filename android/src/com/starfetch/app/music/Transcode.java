@@ -111,26 +111,10 @@ public final class Transcode {
 			// --> Note: ffmpeg needs its libraries unpacked; this is quick when Starfetch has run before
 			Engine.Prepare(App, Text -> {
 			});
-			String Input = Item.Path;
-			if (!new File(Input).canRead()) {
-				// --> Note: a song Android won't let us read by its path is copied through Android's media access first
-				Copy = new File(Folder, Key + ".source");
-				try (InputStream In = App.getContentResolver().openInputStream(Item.Link); OutputStream Out = new FileOutputStream(Copy)) {
-					if (In == null) throw new IOException("Can't open the song");
-
-					byte[] Buffer = new byte[1 << 16];
-					int Count;
-					while ((Count = In.read(Buffer)) > 0) Out.write(Buffer, 0, Count);
-				}
-
-				Input = Copy.getAbsolutePath();
-			}
-
-			String Native = App.getApplicationInfo().nativeLibraryDir;
-			ProcessBuilder Builder = new ProcessBuilder(Native + "/libffmpeg.so", "-nostdin", "-v", "error", "-y", "-i", Input,
-					"-map", "0:a:0", "-map_metadata", "0", "-c:a", "flac", "-compression_level", "0", Part.getAbsolutePath());
-			File Files = App.getFilesDir();
-			Builder.environment().put("LD_LIBRARY_PATH", new File(Files, "python/usr/lib").getAbsolutePath() + ":" + new File(Files, "ffmpeg/usr/lib").getAbsolutePath());
+			File Input = Readable(App, Item, new File(Folder, Key + ".source"));
+			if (!Input.getAbsolutePath().equals(Item.Path)) Copy = Input;
+			ProcessBuilder Builder = Ffmpeg(App, Arrays.asList("-nostdin", "-v", "error", "-y", "-i", Input.getAbsolutePath(),
+					"-map", "0:a:0", "-map_metadata", "0", "-c:a", "flac", "-compression_level", "0", Part.getAbsolutePath()));
 			Builder.redirectErrorStream(true);
 			Process Running = Builder.start();
 			try (InputStream Talk = Running.getInputStream()) {
@@ -153,6 +137,35 @@ public final class Transcode {
 		} finally {
 			if (Copy != null) Copy.delete();
 		}
+	}
+
+	// --> Shared with Remix <--
+	static ProcessBuilder Ffmpeg(Context App, List<String> Args) {
+		// --> Note: the bundled ffmpeg, with its libraries found where Engine unpacked them
+		List<String> Command = new ArrayList<>();
+		Command.add(App.getApplicationInfo().nativeLibraryDir + "/libffmpeg.so");
+		Command.addAll(Args);
+		ProcessBuilder Builder = new ProcessBuilder(Command);
+		File Files = App.getFilesDir();
+		Builder.environment().put("LD_LIBRARY_PATH", new File(Files, "python/usr/lib").getAbsolutePath() + ":" + new File(Files, "ffmpeg/usr/lib").getAbsolutePath());
+		return Builder;
+	}
+
+	static File Readable(Context App, Song Item, File Spare) throws IOException {
+		// --> Note: a song Android won't let us read by its path is copied through Android's media access into Spare first
+		File Direct = new File(Item.Path);
+		if (Direct.canRead()) return Direct;
+
+		Spare.getParentFile().mkdirs();
+		try (InputStream In = App.getContentResolver().openInputStream(Item.Link); OutputStream Out = new FileOutputStream(Spare)) {
+			if (In == null) throw new IOException("Can't open " + Item.Title);
+
+			byte[] Buffer = new byte[1 << 16];
+			int Count;
+			while ((Count = In.read(Buffer)) > 0) Out.write(Buffer, 0, Count);
+		}
+
+		return Spare;
 	}
 
 	private static void Trim(File Folder) {

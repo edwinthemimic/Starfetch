@@ -1,5 +1,11 @@
 # Starfetch changes
 
+## 1.15.0 (Android)
+- Remix (Starfetch Music, Home → Remix two songs): plays the instrumental of one song under the vocals of another. Both songs' BPM and beats are found, the vocals are sped up or slowed down to the instrumental's tempo without changing their pitch, and lined up on its beat. Pick each song yourself, roll a random one for either side, swap them, or randomize both. A finished remix plays straight away and can be saved to Download/Starfetch/Remixes, where it joins your library.
+- Settings page (the gear on Home): playback options, removed songs, and an About section showing your version next to the newest one on GitHub, with Check again and Update now.
+- The now-playing screen no longer scrolls when a song has no lyrics.
+- Previous and Next: a song that won't load is skipped in the direction you were going (Previous used to bounce you forward again); turning shuffle on keeps the songs you've already heard behind you, so Previous still goes back to them; Next on the last song returns to the first; a library refresh can no longer stall a song that's loading; the queue reopens on the right song after files were deleted; the cover slides in from the left when you go back.
+
 ## 1.14.0 (Android)
 - Starfetch Music plays AIFF songs (.aif, .aiff, .aifc). Android can't play them itself, so each one is turned into FLAC (same quality, nothing lost) the moment it's played, which takes a second or two; the last few are kept so replaying is instant. Crossfade gets the next AIFF ready ahead of time.
 - AIFF songs show their real length, and songs without a title use their file name.

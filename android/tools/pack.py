@@ -65,7 +65,7 @@ def PackStarfetch(Target):
 		for Name in sorted(os.listdir(os.path.join(Desktop, "ui"))):
 			Out.write(os.path.join(Desktop, "ui", Name), f"ui/{Name}")
 
-		for Name in ("mobile.py", "phone.js"):
+		for Name in ("mobile.py", "phone.js", "separate.py"):
 			Out.write(os.path.join(Project, "python", Name), Name)
 
 	print(f"starfetch.zip: {os.path.getsize(Target) // 1024} KB")
@@ -88,6 +88,10 @@ def Main():
 
 	for Folder, Name in ((PythonLibs, "libpython.so"), (PythonLibs, "libqjs.so"), (FfmpegLibs, "libffmpeg.so"), (FfmpegLibs, "libffprobe.so")):
 		shutil.copy(os.path.join(Folder, Name), os.path.join(Libs, Name))
+
+	# --> Note: sherpa-onnx (Apache-2.0) and onnxruntime (MIT) run the vocal separator; fetch_deps.sh downloads them
+	for Name in ("libonnxruntime.so", "libsherpa-onnx-c-api.so"):
+		shutil.copy(os.path.join(Project, "deps", "sherpa-onnx", Name), os.path.join(Libs, Name))
 
 	print("Native libs:", ", ".join(sorted(os.listdir(Libs))))
 

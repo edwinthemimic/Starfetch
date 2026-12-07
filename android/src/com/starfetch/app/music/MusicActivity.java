@@ -110,6 +110,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private ProgressBar RemixBar;
 	private LinearLayout RemixResult;
 	private TextView RemixMake;
+	private LinearLayout RemixQuality;
 	private Remix.Made RemixPlayed;
 	private final Remix.Watcher RemixWatcher = this::RefreshRemix;
 	private LinearLayout LyricsCard;
@@ -2692,9 +2693,16 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 		ScrollView Scroller = new ScrollView(this);
 		LinearLayout Page = PageStart(Scroller, "Remix");
-		TextView Intro = Look.Text(this, "The instrumental from one song with the vocals from another. The vocals are sped up or slowed down to the instrumental's BPM (without changing their pitch) and lined up on its beat.", 13.5f, Muted, 450);
+		TextView Intro = Look.Text(this, "The instrumental from one song with the vocals from another. An AI model separates the vocals from the music on your phone, then the vocals are sped up or slowed down to the instrumental's BPM (without changing their pitch) and lined up on its beat.", 13.5f, Muted, 450);
 		Intro.setPadding(Dp(20), Dp(2), Dp(20), Dp(14));
 		Page.addView(Intro);
+		if (Remix.CanSeparate(this)) {
+			RemixQuality = new LinearLayout(this);
+			RemixQuality.setOrientation(LinearLayout.VERTICAL);
+			RemixQuality.setPadding(Dp(20), 0, Dp(20), Dp(14));
+			Page.addView(RemixQuality);
+			FillQuality();
+		}
 		if (RemixBeat == null || RemixVocal == null) {
 			TextView Nothing = Look.Text(this, "Add at least two songs to your library to make a remix.", 15, Color.WHITE, 600);
 			Nothing.setPadding(Dp(20), Dp(10), Dp(20), 0);
@@ -2734,7 +2742,10 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Buttons.addView(Look.Gap(this, 10, 1));
 		RemixMake = Look.Button(this, "Make remix", R.drawable.ic_remix, true);
 		RemixMake.setOnClickListener(Target -> {
-			if (Remix.Busy) return;
+			if (Remix.Busy) {
+				Remix.Cancel();
+				return;
+			}
 
 			Remix.Start(this, RemixBeat, RemixVocal);
 		});
@@ -2756,13 +2767,56 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		RemixResult = new LinearLayout(this);
 		RemixResult.setOrientation(LinearLayout.VERTICAL);
 		Page.addView(RemixResult);
-		TextView Note = Look.Text(this, "Works best when the singer is in the middle of the mix, as in most songs. Vocals are pulled out with the same trick karaoke apps use, so drums in the middle can come along with them and a little of the original voice can stay in the instrumental.", 12.5f, Look.Faint, 450);
+		TextView Note = Look.Text(this, "Separated songs are kept, so remixing a song again skips straight to the mix. Vocal separation uses Spleeter (Deezer) and UVR's MDX-Net, run with sherpa-onnx.", 12.5f, Look.Faint, 450);
 		Note.setPadding(Dp(20), Dp(18), Dp(20), 0);
 		Page.addView(Note);
 		FillPick(RemixBeatCard, RemixBeat);
 		FillPick(RemixVocalCard, RemixVocal);
 		RefreshRemix();
 		return Scroller;
+	}
+
+	private void FillQuality() {
+		// --> Note: Fast (Spleeter) or Best (MDX-Net); Best needs more memory, so it's only offered on phones with enough
+		if (RemixQuality == null) return;
+
+		RemixQuality.removeAllViews();
+		String Now = Remix.Quality(this);
+		boolean Roomy = Remix.PhoneMemoryMb(this) >= 5500;
+		if (!Roomy && Remix.Best.equals(Now)) {
+			Remix.SetQuality(this, Remix.Fast);
+			Now = Remix.Fast;
+		}
+
+		LinearLayout Row = new LinearLayout(this);
+		Row.setGravity(Gravity.CENTER_VERTICAL);
+		Row.addView(Look.Text(this, "Separation", 14, Color.WHITE, 650), new LinearLayout.LayoutParams(0, -2, 1));
+		TextView FastPill = Look.Pill(this, "Fast", Remix.Fast.equals(Now));
+		FastPill.setOnClickListener(Target -> {
+			Remix.SetQuality(this, Remix.Fast);
+			FillQuality();
+		});
+		Row.addView(FastPill);
+		Row.addView(Look.Gap(this, 8, 1));
+		TextView BestPill = Look.Pill(this, "Best", Remix.Best.equals(Now));
+		BestPill.setAlpha(Roomy ? 1f : 0.4f);
+		BestPill.setOnClickListener(Target -> {
+			if (Remix.PhoneMemoryMb(this) < 5500) {
+				Toast.makeText(this, "Best needs a phone with at least 6 GB of memory.", Toast.LENGTH_SHORT).show();
+				return;
+			}
+
+			Remix.SetQuality(this, Remix.Best);
+			FillQuality();
+		});
+		Row.addView(BestPill);
+		RemixQuality.addView(Row);
+		String About = Remix.Fast.equals(Now)
+				? "Spleeter: clean vocals in well under a minute per song. Some music can be heard faintly behind the voice."
+				: "MDX-Net: the cleanest vocals and instrumentals, but it can take a few minutes per song and needs about 1.2 GB of memory.";
+		TextView Under = Look.Text(this, About, 12.5f, Muted, 450);
+		Under.setPadding(0, Dp(6), 0, 0);
+		RemixQuality.addView(Under);
 	}
 
 	private LinearLayout PickCard(String Label, boolean IsBeat) {
@@ -2911,8 +2965,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 		if (RemixStatus == null) return;
 
-		RemixMake.setAlpha(Remix.Busy ? 0.5f : 1f);
-		RemixMake.setText(Remix.Busy ? "Making…" : "Make remix");
+		RemixMake.setText(Remix.Busy ? "Cancel" : "Make remix");
 		if (Remix.Busy) {
 			RemixStatus.setText(Remix.Step + (Remix.Progress >= 0 ? "  ·  " + Math.round(Remix.Progress * 100) + "%" : ""));
 			RemixStatus.setTextColor(Muted);
@@ -2943,7 +2996,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		TextView By = Look.Line(this, Done.Playable.Artist, 13, Muted, 500);
 		By.setPadding(0, Dp(3), 0, 0);
 		Card.addView(By);
-		TextView Speed = Look.Text(this, TempoLine(Done), 13, Color.WHITE, 500);
+		TextView Speed = Look.Text(this, TempoLine(Done) + (Done.Method.isEmpty() ? "" : " " + Done.Method), 13, Color.WHITE, 500);
 		Speed.setPadding(0, Dp(10), 0, Dp(12));
 		Card.addView(Speed);
 		LinearLayout Buttons = new LinearLayout(this);

@@ -109,6 +109,31 @@ public final class Engine {
 	}
 
 	// --> Running Python <--
+	public static ProcessBuilder Script(Context App, List<String> Args) {
+		// --> Note: runs one of Starfetch's own Python scripts (like the vocal separator) with the same setup as the engine
+		File Files = App.getFilesDir();
+		String Native = App.getApplicationInfo().nativeLibraryDir;
+		List<String> Command = new ArrayList<>();
+		Command.add(Native + "/libpython.so");
+		Command.addAll(Args);
+		ProcessBuilder Builder = new ProcessBuilder(Command);
+		Map<String, String> Env = Builder.environment();
+		String PythonDir = new File(Files, "python").getAbsolutePath();
+		Env.put("LD_LIBRARY_PATH", Native + ":" + PythonDir + "/usr/lib:" + new File(Files, "ffmpeg").getAbsolutePath() + "/usr/lib");
+		Env.put("PYTHONHOME", PythonDir + "/usr");
+		Env.put("PYTHONUNBUFFERED", "1");
+		Env.put("PYTHONIOENCODING", "utf-8");
+		Env.put("LANG", "C.UTF-8");
+		Env.put("TMPDIR", App.getCacheDir().getAbsolutePath());
+		Builder.directory(Files);
+		return Builder;
+	}
+
+	public static File ScriptFile(Context App, String Name) {
+		return new File(App.getFilesDir(), "starfetch/" + Name);
+	}
+
+	// --> Running Python <--
 	public static synchronized void Start(Context App) throws IOException {
 		if (Started && Python != null && Python.isAlive()) return;
 

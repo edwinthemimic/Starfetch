@@ -191,7 +191,18 @@ public final class Tempo {
 		return Best;
 	}
 
-	// --> The ffmpeg recipe <--
+	// --> The ffmpeg recipes <--
+	public static String StemGraph(double Ratio, double HoldMs, long BeatLengthMs) {
+		// --> Note: input 0 is the instrumental and input 1 the vocals, already separated by the AI model; the vocals are stretched, held back and laid on top
+		String Stretch = Math.abs(Ratio - 1) < 0.004 ? "" : String.format(java.util.Locale.ROOT, "rubberband=tempo=%.5f:pitchq=quality,", Ratio);
+		String Fade = BeatLengthMs > 20000 ? String.format(java.util.Locale.ROOT, ",afade=t=out:st=%.2f:d=4", BeatLengthMs / 1000.0 - 4.5) : "";
+		return "[0:a:0]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[inst];"
+				+ "[1:a:0]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo," + Stretch
+				+ String.format(java.util.Locale.ROOT, "adelay=delays=%d:all=1[voc];", Math.max(0, Math.round(HoldMs)))
+				+ "[inst][voc]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.9:level=false" + Fade + "[out]";
+	}
+
+	// --> Note: the fallback when the AI separator can't run: the centre of a song (where vocals usually sit) is pulled out with ffmpeg's surround upmix
 	public static String Graph(double Ratio, double HoldMs, long BeatLengthMs) {
 		// --> Note: input 0 gives the instrumental, input 1 the vocals. The centre of a song (where vocals sit) is pulled out with ffmpeg's surround upmix;
 		// --> Note: the instrumental is the song minus that centre (its bass is kept), the vocals are that centre with the lows and highs trimmed

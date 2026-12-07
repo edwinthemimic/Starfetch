@@ -1,5 +1,12 @@
 # Starfetch changes
 
+## 1.16.0 (Android)
+- Remix now separates vocals and instrumentals with AI models running on your phone, instead of the karaoke trick (which kept centre-panned drums in the vocals and left some voice in the instrumental).
+- Two choices on the Remix page: Fast (Deezer's Spleeter, well under a minute per song) and Best (UVR's MDX-Net, the cleanest result but a few minutes per song; offered on phones with 6 GB of memory or more, and falls back to Fast if the phone runs out of memory).
+- The chosen model downloads once from GitHub (about 30 MB) and is checked against its known fingerprint. Separated songs are kept, so remixing a song again skips straight to the mix.
+- Remixes can be cancelled while they're being made, and each one says how it was separated.
+- Separation runs with sherpa-onnx (Apache-2.0) and onnxruntime (MIT), added to the app for 64-bit phones; other phones keep the old method.
+
 ## 1.15.0 (Android)
 - Remix (Starfetch Music, Home → Remix two songs): plays the instrumental of one song under the vocals of another. Both songs' BPM and beats are found, the vocals are sped up or slowed down to the instrumental's tempo without changing their pitch, and lined up on its beat. Pick each song yourself, roll a random one for either side, swap them, or randomize both. A finished remix plays straight away and can be saved to Download/Starfetch/Remixes, where it joins your library.
 - Settings page (the gear on Home): playback options, removed songs, and an About section showing your version next to the newest one on GitHub, with Check again and Update now.

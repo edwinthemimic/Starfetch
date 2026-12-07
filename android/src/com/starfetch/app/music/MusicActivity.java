@@ -851,7 +851,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			int Position = Index;
 			Entry Row = SongEntry(Track, () -> Play(Item, Position, false), Item);
 			if (Numbered) Row.Number = Track.Track > 0 ? Track.Track : Index + 1;
-			if (Numbered) Row.Sub = Track.Artist;
+			if (Numbered) Row.Sub = Track.Artist + (Track.Duration > 0 ? " · " + Song.Time(Track.Duration) : "");
 			Tracks.add(Row);
 		}
 
@@ -1195,7 +1195,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private Entry SongEntry(Song Item, Runnable Open, Source From) {
 		Entry Row = new Entry();
 		Row.Title = Item.Title;
-		Row.Sub = Item.Artist + " · " + Item.Album;
+		// --> Note: the song's length sits right after the artist's name
+		Row.Sub = Item.Artist + (Item.Duration > 0 ? " · " + Song.Time(Item.Duration) : "") + " · " + Item.Album;
 		Row.Item = Item;
 		Row.From = From;
 		Row.Open = Open;

@@ -23,5 +23,6 @@ if [ ! -d deps/youtubedl-android/.git ]; then
 fi
 
 git -C deps/youtubedl-android checkout -q "$BinariesCommit"
-python3 -m pip download --no-deps --only-binary=:all: --python-version 3.12 --dest wheels "${Wheels[@]}"
+# --> Note: pure-Python wheels only, since the phone runs ARM, not this computer's CPU
+python3 -m pip download --no-deps --only-binary=:all: --python-version 3.12 --implementation py --abi none --platform any --dest wheels "${Wheels[@]}"
 echo "Dependencies ready. Next: bash setup_sdk.sh ~/android-sdk, then ./build.sh"

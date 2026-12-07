@@ -455,10 +455,28 @@ public final class Player {
 		EngineLevel = 1f;
 		PauseLevel = 1f;
 		Ramping = false;
+		java.io.File Converted = null;
+		if (Transcode.Needs(Item)) {
+			Converted = Transcode.Cached(App, Item);
+			if (Converted == null) {
+				// --> Note: an AIFF song is converted first (a second or two), then this runs again and plays it
+				Transcode.Prepare(App, Item, Ready -> {
+					if (Current() != Item) return;
+					if (Ready != null) Load(WantPlay, PendingSeek);
+					else SkipBroken();
+				});
+				LoadArt(Item);
+				SaveQueue();
+				Publish();
+				return;
+			}
+		}
+
 		Engine = Make();
 		Engine.setOnPreparedListener(this::Ready);
 		try {
-			Engine.setDataSource(App, Item.Link);
+			if (Converted != null) Engine.setDataSource(Converted.getAbsolutePath());
+			else Engine.setDataSource(App, Item.Link);
 			Engine.prepareAsync();
 		} catch (Exception Error) {
 			Failed(Engine);
@@ -467,6 +485,19 @@ public final class Player {
 		LoadArt(Item);
 		SaveQueue();
 		Publish();
+	}
+
+	private void SkipBroken() {
+		// --> Note: a song that can't be played (or converted) is skipped, like a missing file
+		Failures++;
+		Playing = false;
+		if (Failures < Math.min(5, Queue.size()) && Index + 1 < Queue.size()) {
+			Index++;
+			Load(WantPlay, 0);
+		} else {
+			Failures = 0;
+			Publish();
+		}
 	}
 
 	private void Ready(MediaPlayer Which) {
@@ -654,6 +685,17 @@ public final class Player {
 
 		int Length = Duration();
 		int Left = Length - Position();
+		java.io.File ComingFile = null;
+		if (Coming == null && Left < CrossfadeMs + 8000 && Transcode.Needs(NextSong)) {
+			// --> Note: an AIFF coming up next is converted ahead of time; until it's ready, there's nothing to blend into yet
+			ComingFile = Transcode.Cached(App, NextSong);
+			if (ComingFile == null) {
+				Transcode.Prepare(App, NextSong, Ready -> {
+				});
+				return;
+			}
+		}
+
 		if (Coming == null && Left < CrossfadeMs + 8000) {
 			// --> Note: the next song is opened a few seconds early, so the switch is instant
 			ComingSong = NextSong;
@@ -663,7 +705,8 @@ public final class Player {
 				if (Which == Coming) ComingReady = true;
 			});
 			try {
-				Coming.setDataSource(App, NextSong.Link);
+				if (ComingFile != null) Coming.setDataSource(ComingFile.getAbsolutePath());
+				else Coming.setDataSource(App, NextSong.Link);
 				Coming.prepareAsync();
 			} catch (Exception Error) {
 				DropComing();

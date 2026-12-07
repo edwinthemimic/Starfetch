@@ -92,7 +92,19 @@ public final class Library {
 
 				if (Path != null && Hidden.IsHidden(Path)) continue;
 
-				Song Item = new Song(Id, ContentUris.withAppendedId(Source, Id), Path, Title, Artist, Album, AlbumId, Rows.getLong(5), Rows.getInt(6), Rows.getLong(8));
+				long Length = Rows.getLong(5);
+				Uri Link = ContentUris.withAppendedId(Source, Id);
+				if (Length <= 0 && Transcode.IsAiff(Path)) {
+					// --> Note: Android often can't read an AIFF's length, so it's worked out from the file itself
+					try (java.io.InputStream In = App.getContentResolver().openInputStream(Link)) {
+						Length = In == null ? 0 : Transcode.AiffLength(new java.io.BufferedInputStream(In));
+					} catch (Exception Error) {
+						Length = 0;
+					}
+				}
+
+				if ((Title == null || Title.trim().isEmpty() || Title.equals("<unknown>")) && Path != null) Title = new java.io.File(Path).getName().replaceAll("\\.[^.]+$", "");
+				Song Item = new Song(Id, Link, Path, Title, Artist, Album, AlbumId, Length, Rows.getInt(6), Rows.getLong(8));
 				Result.Songs.add(Item);
 				Result.ByPath.put(Item.Path, Item);
 			}
@@ -144,7 +156,7 @@ public final class Library {
 	}
 
 	// --> Finding songs Android missed <--
-	private static final String[] AudioTypes = { ".mp3", ".m4a", ".aac", ".opus", ".ogg", ".oga", ".flac", ".wav" };
+	private static final String[] AudioTypes = { ".mp3", ".m4a", ".aac", ".opus", ".ogg", ".oga", ".flac", ".wav", ".aif", ".aiff", ".aifc" };
 
 	public static List<String> Unread(Library Known) {
 		// --> Note: walks Starfetch's download folders for songs Android hasn't listed (or listed without reading them), to be scanned

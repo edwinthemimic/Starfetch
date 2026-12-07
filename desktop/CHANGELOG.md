@@ -1,5 +1,10 @@
 # Starfetch changes
 
+## 1.14.0 (Android)
+- Starfetch Music plays AIFF songs (.aif, .aiff, .aifc). Android can't play them itself, so each one is turned into FLAC (same quality, nothing lost) the moment it's played, which takes a second or two; the last few are kept so replaying is instant. Crossfade gets the next AIFF ready ahead of time.
+- AIFF songs show their real length, and songs without a title use their file name.
+- Song lists show each song's length right after the artist's name.
+
 ## 1.13.0 (Android)
 - Downloads keep going when you close Starfetch or Starfetch Music, or swipe them away. A "Downloading" notification shows what's being saved and how far along it is, and goes away by itself when everything's done.
 - Songs and videos that finish while the app is closed still show up in your gallery and music library, and "Also make a playlist" still makes the playlist.

@@ -1,5 +1,12 @@
 # Starfetch changes
 
+## 1.10.0
+- Starfetch Music for PC: a music player in its own window, with its own Start menu and desktop shortcut and icon (also opened from the new Starfetch Music button in the sidebar). Songs, albums, artists, liked songs, playlists, search, queue, shuffle and repeat, editing details and covers, removing songs, media keys, and it remembers where you were. Formats Windows can't play (AIFF, WMA, ALAC and others) are converted on first play.
+- Sync with your phone: pair once with a code, then songs, liked songs, playlists, edited details and removed songs stay the same on your PC and Starfetch Music on Android, over your own Wi-Fi. Changes on either side are merged, songs go both ways, and a song deleted on one side is removed from the other's library (the file is kept).
+
+## 1.17.0 (Android)
+- Sync with your PC (Starfetch Music → Settings → Sync with your PC): finds Starfetch on your PC over Wi-Fi (or type its address), pairs with the code it shows, and keeps songs, liked songs, playlists, edited details and removed songs the same on both. Syncs by itself when you open the app on Wi-Fi (at most every 10 minutes), or tap Sync now. Songs from the PC are saved in Download/Starfetch/Music.
+
 ## 1.16.0 (Android)
 - Remix now separates vocals and instrumentals with AI models running on your phone, instead of the karaoke trick (which kept centre-panned drums in the vocals and left some voice in the instrumental).
 - Two choices on the Remix page: Fast (Deezer's Spleeter, well under a minute per song) and Best (UVR's MDX-Net, the cleanest result but a few minutes per song; offered on phones with 6 GB of memory or more, and falls back to Fast if the phone runs out of memory).

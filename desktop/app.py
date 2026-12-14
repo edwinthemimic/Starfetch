@@ -33,7 +33,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.9.1"
+AppVersion = "1.10.0"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -2392,6 +2392,8 @@ class Api:
 			except OSError:
 				pass
 
+		# --> Note: Starfetch Music gets its own Start menu and desktop shortcut the first time this version runs
+		threading.Thread(target=MakeMusicShortcuts, daemon=True).start()
 		if OnlineUpdates and not self._OnlineLoop:
 			self._OnlineLoop = True
 			threading.Thread(target=self._OnlineWatch, daemon=True).start()
@@ -4819,6 +4821,10 @@ class Api:
 		self._Fullscreen = bool(On)
 		return True
 
+	def OpenMusic(self):
+		OpenMusicApp()
+		return True
+
 	def OpenFolder(self, Path=None):
 		Folder = Path or self._Settings["Folder"]
 		os.makedirs(Folder, exist_ok=True)
@@ -4976,8 +4982,1368 @@ class Api:
 				os.remove(Temp)
 
 
+# --> Starfetch Music: the PC player <--
+# --> Note: a second window of this same program (started with --music). It plays your music folders, and keeps songs, likes,
+# --> Note: playlists, edits and removed songs in step with Starfetch Music on your phone over your own Wi-Fi (nothing goes online)
+MusicDir = os.path.join(DataDir, "music")
+MusicTypes = (".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".aif", ".aiff", ".aifc", ".ape", ".wv", ".mka", ".alac")
+# --> Note: codecs the window can play itself; anything else is turned into FLAC (nothing lost) the first time it's played
+MusicPlayable = {"mp3", "aac", "flac", "vorbis", "opus", "pcm_s16le", "pcm_u8", "pcm_f32le"}
+MusicUiPort = 47393
+SyncPort = 47392
+SyncFindPort = 47391
+SyncHello = b"STARFETCH-MUSIC?"
+FingerprintHead = 256 * 1024
+FingerprintTail = 64 * 1024
+MusicShortest = 15
+
+
+def MusicPath(*Parts):
+	return os.path.join(MusicDir, *Parts)
+
+
+def ReadJson(Path, Fallback):
+	try:
+		with open(Path, "r", encoding="utf-8") as File:
+			return json.load(File)
+	except Exception:
+		return Fallback
+
+
+def WriteJson(Path, Value):
+	os.makedirs(os.path.dirname(Path), exist_ok=True)
+	Temp = Path + ".tmp"
+	with open(Temp, "w", encoding="utf-8") as File:
+		json.dump(Value, File, indent=1, ensure_ascii=False)
+
+	os.replace(Temp, Path)
+
+
+def SongId(Path):
+	return hashlib.sha1(os.path.normcase(os.path.abspath(Path)).encode("utf-8")).hexdigest()[:16]
+
+
+def Fingerprint(Path):
+	# --> Note: the same song file gives the same fingerprint on the phone and the PC (size, first 256 KB and last 64 KB), which is how sync matches songs
+	Size = os.path.getsize(Path)
+	Digest = hashlib.sha256(f"{Size}:".encode("ascii"))
+	with open(Path, "rb") as File:
+		Digest.update(File.read(FingerprintHead))
+		if Size > FingerprintHead:
+			File.seek(max(FingerprintHead, Size - FingerprintTail))
+			Digest.update(File.read(FingerprintTail))
+
+	return Digest.hexdigest()[:32]
+
+
+def FileSha(Path):
+	Digest = hashlib.sha256()
+	with open(Path, "rb") as File:
+		for Chunk in iter(lambda: File.read(1 << 20), b""):
+			Digest.update(Chunk)
+
+	return Digest.hexdigest()
+
+
+def NoWindow():
+	return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
+
+def ProbeSong(Ffmpeg, Path):
+	# --> Note: ffmpeg describes the file (tags, length, codec, cover) when asked to open it with nothing to write
+	Result = subprocess.run([Ffmpeg, "-hide_banner", "-i", Path], capture_output=True, text=True, errors="replace", timeout=60, creationflags=NoWindow())
+	Info = {"Title": "", "Artist": "", "Album": "", "AlbumArtist": "", "Track": 0, "Duration": 0, "Codec": "", "Cover": False}
+	Tags = {}
+	StreamTags = {}
+	Where = None
+	for Line in Result.stderr.splitlines():
+		Plain = Line.strip()
+		if Line.startswith("Input #"):
+			Where = "Wait"
+		elif Plain.startswith("Duration:"):
+			Found = re.match(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", Plain)
+			if Found:
+				Info["Duration"] = int((int(Found.group(1)) * 3600 + int(Found.group(2)) * 60 + float(Found.group(3))) * 1000)
+
+			Where = None
+		elif Plain.startswith("Stream #"):
+			Where = None
+			Audio = re.search(r"Audio:\s*([A-Za-z0-9_]+)", Plain)
+			if Audio and not Info["Codec"]:
+				Info["Codec"] = Audio.group(1).lower()
+				Where = "Stream"
+			elif "Video:" in Plain and "(attached pic)" in Plain:
+				Info["Cover"] = True
+		elif Plain == "Metadata:":
+			Where = "Input" if Where == "Wait" else "StreamMeta" if Where == "Stream" else None
+		elif Where in ("Input", "StreamMeta") and ":" in Plain:
+			Key, Value = Plain.split(":", 1)
+			Target = Tags if Where == "Input" else StreamTags
+			Target.setdefault(Key.strip().lower(), Value.strip())
+
+	# --> Note: Ogg and Opus keep their tags on the audio stream rather than the file
+	for Source in (Tags, StreamTags):
+		Info["Title"] = Info["Title"] or Source.get("title", "")
+		Info["Artist"] = Info["Artist"] or Source.get("artist", "") or Source.get("album_artist", "") or Source.get("author", "")
+		Info["Album"] = Info["Album"] or Source.get("album", "")
+		Info["AlbumArtist"] = Info["AlbumArtist"] or Source.get("album_artist", "")
+		if not Info["Track"]:
+			Number = re.match(r"\d+", Source.get("track", "") or "")
+			Info["Track"] = int(Number.group(0)) if Number else 0
+
+	return Info
+
+
+class MusicLibrary:
+	# --> Note: everything the PC player knows: the songs it found, and your likes, playlists, edits and removed songs (kept by file path, like the phone)
+	def __init__(self):
+		os.makedirs(MusicDir, exist_ok=True)
+		self.Lock = threading.RLock()
+		self.Revision = 1
+		self.Ffmpeg = FindFfmpeg()
+		self.Cache = ReadJson(MusicPath("library.json"), {})
+		self.Liked = ReadJson(MusicPath("liked.json"), [])
+		self.Hidden = ReadJson(MusicPath("hidden.json"), [])
+		self.Lists = ReadJson(MusicPath("playlists.json"), [])
+		self.Edits = ReadJson(MusicPath("edits.json"), {})
+		self.Setup = ReadJson(MusicPath("settings.json"), {})
+		self.Player = ReadJson(MusicPath("player.json"), {})
+		self.Sync = ReadJson(MusicPath("sync.json"), {})
+		self.Sync.setdefault("PcId", uuid.uuid4().hex)
+		self.Sync.setdefault("PcName", platform.node() or "My PC")
+		self.Sync.setdefault("Devices", {})
+		self.Scanning = False
+		self.ScanNote = ""
+		self.Paths = {}
+		self.Converting = {}
+		if "Folders" not in self.Setup:
+			self.Setup["Folders"] = self.DefaultFolders()
+
+		self.SaveSetup()
+		self.SaveSync()
+
+	# --> Folders <--
+	def SyncFolder(self):
+		# --> Note: songs that come from the phone are saved here
+		return os.path.join(os.path.expanduser("~"), "Music", "Starfetch")
+
+	def DefaultFolders(self):
+		Found = [os.path.join(os.path.expanduser("~"), "Music")]
+		try:
+			Downloads = LoadSettings()[0].get("Folder")
+			if Downloads and os.path.isdir(Downloads):
+				Found.append(Downloads)
+		except Exception:
+			pass
+
+		return Found
+
+	def Folders(self):
+		Chosen = [Folder for Folder in self.Setup.get("Folders", []) if Folder]
+		Sync = self.SyncFolder()
+		if not any(os.path.normcase(os.path.abspath(Sync)).startswith(os.path.normcase(os.path.abspath(Folder))) for Folder in Chosen):
+			Chosen.append(Sync)
+
+		return Chosen
+
+	# --> Saving <--
+	def Changed(self):
+		self.Revision += 1
+
+	def SaveLists(self):
+		WriteJson(MusicPath("liked.json"), self.Liked)
+		WriteJson(MusicPath("hidden.json"), self.Hidden)
+		WriteJson(MusicPath("playlists.json"), self.Lists)
+		WriteJson(MusicPath("edits.json"), self.Edits)
+		self.Changed()
+
+	def SaveSetup(self):
+		WriteJson(MusicPath("settings.json"), self.Setup)
+
+	def SaveSync(self):
+		WriteJson(MusicPath("sync.json"), self.Sync)
+
+	def SaveCache(self):
+		WriteJson(MusicPath("library.json"), self.Cache)
+
+	# --> Scanning <--
+	def Scan(self):
+		# --> Note: walks the music folders, reads new or changed files with ffmpeg (four at a time) and forgets files that are gone
+		with self.Lock:
+			if self.Scanning:
+				return
+
+			self.Scanning = True
+
+		try:
+			Found = {}
+			for Folder in self.Folders():
+				if not os.path.isdir(Folder):
+					continue
+
+				for Root, Dirs, Files in os.walk(Folder):
+					Dirs[:] = [Name for Name in Dirs if not Name.startswith(".")]
+					for Name in Files:
+						if Name.lower().endswith(MusicTypes) and not Name.startswith("."):
+							Path = os.path.join(Root, Name)
+							try:
+								Stat = os.stat(Path)
+							except OSError:
+								continue
+
+							Found[os.path.abspath(Path)] = (Stat.st_size, int(Stat.st_mtime))
+
+			Fresh = [Path for Path, (Size, Mtime) in Found.items() if not (Path in self.Cache and self.Cache[Path].get("Size") == Size and self.Cache[Path].get("Mtime") == Mtime)]
+			Done = 0
+
+			def Read(Path):
+				try:
+					return Path, ProbeSong(self.Ffmpeg, Path)
+				except Exception:
+					return Path, None
+
+			if Fresh and self.Ffmpeg:
+				import concurrent.futures
+				with concurrent.futures.ThreadPoolExecutor(max_workers=4) as Pool:
+					for Path, Info in Pool.map(Read, Fresh):
+						Done += 1
+						self.ScanNote = f"Reading songs: {Done} of {len(Fresh)}"
+						if Info is None:
+							continue
+
+						Info["Size"], Info["Mtime"] = Found[Path]
+						with self.Lock:
+							self.Cache[Path] = Info
+
+						if Done % 50 == 0:
+							with self.Lock:
+								self.Changed()
+
+			with self.Lock:
+				for Path in list(self.Cache):
+					if Path not in Found:
+						del self.Cache[Path]
+
+				self.SaveCache()
+				self.Changed()
+		finally:
+			self.Scanning = False
+			self.ScanNote = ""
+
+	def ScanLater(self):
+		threading.Thread(target=self.Scan, daemon=True).start()
+
+	# --> Songs <--
+	def Entry(self, Path, Info):
+		Fix = self.Edits.get(Path) or {}
+		Name = os.path.splitext(os.path.basename(Path))[0]
+		Album = Fix.get("Album") or Info.get("Album") or "Unknown album"
+		Artist = Fix.get("Artist") or Info.get("Artist") or "Unknown artist"
+		return {
+			"Id": SongId(Path),
+			"Title": Fix.get("Title") or Info.get("Title") or Name,
+			"Artist": Artist,
+			"Album": Album,
+			"AlbumArtist": Info.get("AlbumArtist") or Artist,
+			"Track": Info.get("Track") or 0,
+			"Duration": Info.get("Duration") or 0,
+			"Added": Info.get("Mtime") or 0,
+			"Art": bool(Fix.get("Cover") or Info.get("Cover")),
+			"Edited": bool(Fix),
+		}
+
+	def Songs(self, Hidden=False):
+		with self.Lock:
+			HiddenSet = set(self.Hidden)
+			self.Paths = {}
+			Out = []
+			for Path, Info in self.Cache.items():
+				if Info.get("Duration", 0) and Info["Duration"] < MusicShortest * 1000:
+					continue
+
+				self.Paths[SongId(Path)] = Path
+				if (Path in HiddenSet) != Hidden:
+					continue
+
+				Out.append(self.Entry(Path, Info))
+
+			return Out
+
+	def PathOf(self, Id):
+		with self.Lock:
+			if Id not in self.Paths:
+				self.Songs()
+
+			return self.Paths.get(Id)
+
+	def Snapshot(self):
+		Songs = self.Songs()
+		with self.Lock:
+			Ids = {Path: SongId(Path) for Path in self.Cache}
+			return {
+				"Revision": self.Revision,
+				"Songs": Songs,
+				"Liked": [Ids[Path] for Path in self.Liked if Path in Ids],
+				"Playlists": [{"Id": Item["Id"], "Name": Item["Name"], "Songs": [Ids[Path] for Path in Item["Paths"] if Path in Ids]} for Item in self.Lists],
+				"HiddenCount": sum(1 for Path in self.Hidden if Path in self.Cache),
+				"Scanning": self.Scanning,
+				"ScanNote": self.ScanNote,
+			}
+
+	# --> Changes from the window <--
+	def SetLiked(self, Id, On):
+		Path = self.PathOf(Id)
+		with self.Lock:
+			if not Path:
+				return
+
+			if On and Path not in self.Liked:
+				self.Liked.append(Path)
+			elif not On and Path in self.Liked:
+				self.Liked.remove(Path)
+
+			self.SaveLists()
+
+	def SetHidden(self, Ids, On):
+		with self.Lock:
+			for Id in Ids:
+				Path = self.PathOf(Id)
+				if not Path:
+					continue
+
+				if On and Path not in self.Hidden:
+					self.Hidden.append(Path)
+				elif not On and Path in self.Hidden:
+					self.Hidden.remove(Path)
+
+			self.SaveLists()
+
+	def CreateList(self, Name, Ids):
+		with self.Lock:
+			Item = {"Id": str(uuid.uuid4()), "Name": (Name or "Playlist").strip()[:120], "Paths": [Path for Path in (self.PathOf(Id) for Id in Ids) if Path]}
+			self.Lists.append(Item)
+			self.SaveLists()
+			return Item["Id"]
+
+	def FindList(self, ListId):
+		return next((Item for Item in self.Lists if Item["Id"] == ListId), None)
+
+	def ChangeList(self, ListId, Name=None, Add=None, Remove=None, Order=None, Delete=False):
+		with self.Lock:
+			Item = self.FindList(ListId)
+			if not Item:
+				return
+
+			if Delete:
+				self.Lists.remove(Item)
+			if Name is not None and Name.strip():
+				Item["Name"] = Name.strip()[:120]
+			for Id in Add or []:
+				Path = self.PathOf(Id)
+				if Path and Path not in Item["Paths"]:
+					Item["Paths"].append(Path)
+			for Id in Remove or []:
+				Path = self.PathOf(Id)
+				if Path in Item["Paths"]:
+					Item["Paths"].remove(Path)
+			if Order is not None:
+				Paths = [self.PathOf(Id) for Id in Order]
+				Item["Paths"] = [Path for Path in Paths if Path] + [Path for Path in Item["Paths"] if Path not in Paths]
+
+			self.SaveLists()
+
+	def Edit(self, Id, Title=None, Artist=None, Album=None, CoverBytes=None, Reset=False):
+		Path = self.PathOf(Id)
+		with self.Lock:
+			if not Path:
+				return
+
+			if Reset:
+				self.Edits.pop(Path, None)
+				self.SaveLists()
+				return
+
+			Fix = dict(self.Edits.get(Path) or {})
+			for Key, Value in (("Title", Title), ("Artist", Artist), ("Album", Album)):
+				if Value is not None:
+					Fix[Key] = Value.strip()
+
+			if CoverBytes:
+				Fix["Cover"] = self.StoreCover(CoverBytes)
+
+			Fix = {Key: Value for Key, Value in Fix.items() if Value}
+			if Fix:
+				self.Edits[Path] = Fix
+			else:
+				self.Edits.pop(Path, None)
+
+			self.SaveLists()
+
+	def StoreCover(self, Data):
+		# --> Note: covers are kept by their own fingerprint, so the phone and PC can tell which ones they already have
+		Sha = hashlib.sha256(Data).hexdigest()
+		Target = MusicPath("covers", Sha + ".img")
+		if not os.path.isfile(Target):
+			os.makedirs(os.path.dirname(Target), exist_ok=True)
+			with open(Target, "wb") as File:
+				File.write(Data)
+
+		return Sha
+
+	def CoverFile(self, Sha):
+		Target = MusicPath("covers", Sha + ".img")
+		return Target if re.fullmatch(r"[0-9a-f]{64}", Sha or "") and os.path.isfile(Target) else None
+
+	# --> Playing <--
+	def PlayableFile(self, Id):
+		# --> Note: a song in a format the window can't play (AIFF, WMA, ALAC...) is turned into FLAC once and kept for next time
+		Path = self.PathOf(Id)
+		if not Path or not os.path.isfile(Path):
+			return None
+
+		Info = self.Cache.get(Path) or {}
+		if Info.get("Codec") in MusicPlayable:
+			return Path
+
+		Target = MusicPath("converted", Id + ".flac")
+		if os.path.isfile(Target) and os.path.getmtime(Target) >= os.path.getmtime(Path):
+			return Target
+
+		with self.Lock:
+			Gate = self.Converting.setdefault(Id, threading.Lock())
+
+		with Gate:
+			if os.path.isfile(Target) and os.path.getmtime(Target) >= os.path.getmtime(Path):
+				return Target
+
+			os.makedirs(os.path.dirname(Target), exist_ok=True)
+			Part = Target + ".part.flac"
+			Result = subprocess.run([self.Ffmpeg, "-nostdin", "-v", "error", "-y", "-i", Path, "-map", "0:a:0", "-c:a", "flac", "-compression_level", "0", Part], capture_output=True, creationflags=NoWindow())
+			if Result.returncode != 0 or not os.path.isfile(Part):
+				return None
+
+			os.replace(Part, Target)
+			self.TrimConverted()
+			return Target
+
+	def TrimConverted(self):
+		Folder = MusicPath("converted")
+		Files = sorted((os.path.join(Folder, Name) for Name in os.listdir(Folder) if Name.endswith(".flac") and ".part." not in Name), key=os.path.getmtime, reverse=True)
+		for Old in Files[20:]:
+			try:
+				os.remove(Old)
+			except OSError:
+				pass
+
+	def ArtFile(self, Id):
+		Path = self.PathOf(Id)
+		if not Path:
+			return None
+
+		Fix = self.Edits.get(Path) or {}
+		if Fix.get("Cover") and self.CoverFile(Fix["Cover"]):
+			return self.CoverFile(Fix["Cover"])
+
+		Info = self.Cache.get(Path) or {}
+		if not Info.get("Cover"):
+			return None
+
+		Target = MusicPath("art", Id + ".jpg")
+		if os.path.isfile(Target) and os.path.getmtime(Target) >= os.path.getmtime(Path):
+			return Target
+
+		os.makedirs(os.path.dirname(Target), exist_ok=True)
+		Part = Target + ".part.jpg"
+		subprocess.run([self.Ffmpeg, "-nostdin", "-v", "error", "-y", "-i", Path, "-an", "-map", "0:v:0", "-frames:v", "1", "-vf", "scale='min(600,iw)':-2", Part], capture_output=True, creationflags=NoWindow())
+		if not os.path.isfile(Part):
+			return None
+
+		os.replace(Part, Target)
+		return Target
+
+	# --> Fingerprints <--
+	def Fp(self, Path):
+		Info = self.Cache.get(Path)
+		if Info is None:
+			return None
+
+		if not Info.get("Fp"):
+			try:
+				Info["Fp"] = Fingerprint(Path)
+			except OSError:
+				return None
+
+		return Info["Fp"]
+
+	def FpMap(self):
+		# --> Note: fingerprint to file path, for every song the PC has (removed ones included)
+		Out = {}
+		with self.Lock:
+			Paths = list(self.Cache)
+
+		for Path in Paths:
+			Fp = self.Fp(Path)
+			if Fp:
+				Out.setdefault(Fp, Path)
+
+		with self.Lock:
+			self.SaveCache()
+
+		return Out
+
+
+# --> Sync: merging what changed on each side <--
+def BookHash(Book):
+	return hashlib.sha256(json.dumps(Book, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest() if Book else ""
+
+
+def MergeList(Local, Remote, Base):
+	# --> Note: an ordered list (liked songs, a playlist): whatever either side added stays, whatever either side took out goes
+	if Base is None:
+		return Local + [Item for Item in Remote if Item not in Local]
+	if Local == Base:
+		return list(Remote)
+	if Remote == Base:
+		return list(Local)
+
+	Gone = set(Base) - set(Remote)
+	Result = [Item for Item in Local if Item not in Gone]
+	return Result + [Item for Item in Remote if Item not in Result and Item not in Base]
+
+
+def MergeValue(Local, Remote, Base, First=False):
+	# --> Note: on the very first sync there's no shared history, so a value wins over an empty one
+	if Local == Remote:
+		return Local
+	if First:
+		return Local or Remote
+	if Local == Base:
+		return Remote
+
+	return Local
+
+
+def MergeBooks(Local, Remote, Base):
+	# --> Note: a three-way merge against the last state both sides agreed on, so a change on either side wins over no change.
+	# --> Note: When both changed the same thing, the phone's version (Remote here) wins for names and fields
+	Base = Base or None
+	Out = {"Liked": MergeList(Local.get("Liked", []), Remote.get("Liked", []), Base.get("Liked") if Base else None)}
+	Out["Hidden"] = MergeList(Local.get("Hidden", []), Remote.get("Hidden", []), Base.get("Hidden") if Base else None)
+	Lists = []
+	Mine = {Item["Id"]: Item for Item in Local.get("Playlists", [])}
+	Theirs = {Item["Id"]: Item for Item in Remote.get("Playlists", [])}
+	Before = {Item["Id"]: Item for Item in (Base or {}).get("Playlists", [])}
+	Order = [Item["Id"] for Item in Remote.get("Playlists", [])] + [Item["Id"] for Item in Local.get("Playlists", [])]
+	for ListId in dict.fromkeys(Order):
+		A, B, Was = Mine.get(ListId), Theirs.get(ListId), Before.get(ListId)
+		if A and B:
+			Lists.append({"Id": ListId, "Name": MergeValue(B["Name"], A["Name"], Was["Name"] if Was else None, First=not Was), "Songs": MergeList(B["Songs"], A["Songs"], Was["Songs"] if Was else None)})
+		elif A or B:
+			Kept = A or B
+			# --> Note: deleted on one side: it stays deleted unless the other side changed it since
+			if Was and Kept == Was:
+				continue
+
+			Lists.append(dict(Kept))
+
+	Out["Playlists"] = Lists
+	Edits = {}
+	Mine, Theirs, Before = Local.get("Edits", {}), Remote.get("Edits", {}), (Base or {}).get("Edits", {})
+	for Fp in dict.fromkeys(list(Theirs) + list(Mine)):
+		A, B, Was = Mine.get(Fp) or {}, Theirs.get(Fp) or {}, Before.get(Fp) or {}
+		Fix = {}
+		for Key in ("Title", "Artist", "Album", "Cover"):
+			Value = MergeValue(B.get(Key, ""), A.get(Key, ""), Was.get(Key, ""), First=not Base)
+			if Value:
+				Fix[Key] = Value
+
+		if Fix:
+			Edits[Fp] = Fix
+
+	Out["Edits"] = Edits
+	return Out
+
+
+def Carry(Fresh, Base, Present):
+	# --> Note: songs a device doesn't have (or can't see) still belong in its lists; they're carried over from the last agreed state
+	if not Base:
+		return Fresh
+
+	Out = {}
+	for Key in ("Liked", "Hidden"):
+		Out[Key] = list(Fresh.get(Key, [])) + [Fp for Fp in Base.get(Key, []) if Fp not in Present and Fp not in Fresh.get(Key, [])]
+
+	Before = {Item["Id"]: Item for Item in Base.get("Playlists", [])}
+	Out["Playlists"] = []
+	for Item in Fresh.get("Playlists", []):
+		Songs = list(Item["Songs"])
+		for Index, Fp in enumerate((Before.get(Item["Id"]) or {}).get("Songs", [])):
+			if Fp not in Present and Fp not in Songs:
+				Songs.insert(min(Index, len(Songs)), Fp)
+
+		Out["Playlists"].append({"Id": Item["Id"], "Name": Item["Name"], "Songs": Songs})
+
+	Out["Edits"] = dict(Fresh.get("Edits", {}))
+	for Fp, Fix in Base.get("Edits", {}).items():
+		if Fp not in Present and Fp not in Out["Edits"]:
+			Out["Edits"][Fp] = Fix
+
+	return Out
+
+
+class MusicSync:
+	# --> Note: the PC's side of sync: answers "is a Starfetch PC here?" on the Wi-Fi, pairs phones with a code, and merges with them
+	def __init__(self, Library):
+		self.Library = Library
+		self.Code = None
+		self.CodeUntil = 0
+		self.CodeTries = 0
+		self.Busy = {}
+		self.Note = ""
+		self.Running = False
+		self.Problem = ""
+
+	def Start(self):
+		try:
+			Server = http.server.ThreadingHTTPServer(("0.0.0.0", SyncPort), SyncHandler)
+			Server.daemon_threads = True
+			Server.Sync = self
+			threading.Thread(target=Server.serve_forever, daemon=True).start()
+			threading.Thread(target=self.Answer, daemon=True).start()
+			self.Running = True
+		except OSError as Error:
+			self.Problem = f"Sync couldn't start (port {SyncPort} is busy: {Error})"
+
+	def Answer(self):
+		# --> Note: the phone shouts a hello across the Wi-Fi; the PC answers with its name, so pairing needs no IP addresses
+		import socket
+		Listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		Listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+		try:
+			Listener.bind(("0.0.0.0", SyncFindPort))
+		except OSError:
+			return
+
+		while True:
+			try:
+				Data, Sender = Listener.recvfrom(256)
+				if Data.strip() == SyncHello and PrivateAddress(Sender[0]):
+					Reply = json.dumps({"Name": self.Library.Sync["PcName"], "Id": self.Library.Sync["PcId"], "Port": SyncPort}).encode("utf-8")
+					Listener.sendto(Reply, Sender)
+			except Exception:
+				time.sleep(1)
+
+	def NewCode(self):
+		import random
+		self.Code = f"{random.SystemRandom().randint(0, 999999):06d}"
+		self.CodeUntil = time.time() + 300
+		self.CodeTries = 0
+		return self.Code
+
+	def Pair(self, Code, Name, DeviceId):
+		# --> Note: the code works once, for five minutes, and five wrong guesses throw it away
+		if not self.Code or time.time() > self.CodeUntil:
+			return None
+
+		self.CodeTries += 1
+		if self.CodeTries > 5:
+			self.Code = None
+			return None
+
+		if str(Code).strip() != self.Code:
+			return None
+
+		self.Code = None
+		Token = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii").rstrip("=")
+		with self.Library.Lock:
+			self.Library.Sync["Devices"][DeviceId] = {"Name": (Name or "Phone")[:80], "Token": hashlib.sha256(Token.encode("ascii")).hexdigest(), "LastSync": 0, "Base": None, "Known": []}
+			self.Library.SaveSync()
+			self.Library.Changed()
+
+		return Token
+
+	def Device(self, Token):
+		if not Token:
+			return None, None
+
+		Wanted = hashlib.sha256(Token.encode("ascii", "ignore")).hexdigest()
+		for DeviceId, Device in self.Library.Sync["Devices"].items():
+			if Device.get("Token") == Wanted:
+				return DeviceId, Device
+
+		return None, None
+
+	# --> The PC's side of the merge <--
+	def LocalBook(self, Base, FpOf):
+		Lib = self.Library
+		with Lib.Lock:
+			Present = set(FpOf.values())
+			Fresh = {
+				"Liked": [FpOf[Path] for Path in reversed(Lib.Liked) if Path in FpOf],
+				"Hidden": [FpOf[Path] for Path in Lib.Hidden if Path in FpOf],
+				"Playlists": [{"Id": Item["Id"], "Name": Item["Name"], "Songs": [FpOf[Path] for Path in Item["Paths"] if Path in FpOf]} for Item in Lib.Lists],
+				"Edits": {FpOf[Path]: Fix for Path, Fix in Lib.Edits.items() if Path in FpOf},
+			}
+
+		return Carry(Fresh, Base, Present)
+
+	def ApplyBook(self, Book, PathOf):
+		Lib = self.Library
+		with Lib.Lock:
+			# --> Note: the shared list is newest first, like the phone; the PC keeps it oldest first
+			Lib.Liked = [PathOf[Fp] for Fp in reversed(Book["Liked"]) if Fp in PathOf]
+			Lib.Hidden = [PathOf[Fp] for Fp in Book["Hidden"] if Fp in PathOf]
+			Lib.Lists = [{"Id": Item["Id"], "Name": Item["Name"], "Paths": [PathOf[Fp] for Fp in Item["Songs"] if Fp in PathOf]} for Item in Book["Playlists"]]
+			Lib.Edits = {PathOf[Fp]: Fix for Fp, Fix in Book["Edits"].items() if Fp in PathOf}
+			Lib.SaveLists()
+
+	def Merge(self, DeviceId, Device, Theirs, TheirBase):
+		Lib = self.Library
+		PathOf = Lib.FpMap()
+		FpOf = {Path: Fp for Fp, Path in PathOf.items()}
+		Base = Device.get("Base") if Device.get("Base") and BookHash(Device.get("Base")) == TheirBase else None
+		Mine = self.LocalBook(Base, FpOf)
+		# --> Note: songs that were on the PC at the last sync but are gone now were deleted here, so they're removed on the phone too
+		Gone = [Fp for Fp in Device.get("Known", []) if Fp not in PathOf]
+		Mine["Hidden"] = Mine["Hidden"] + [Fp for Fp in Gone if Fp not in Mine["Hidden"]]
+		Merged = MergeBooks(Mine, Theirs, Base)
+		self.ApplyBook(Merged, PathOf)
+		with Lib.Lock:
+			Device["Base"] = Merged
+			Lib.SaveSync()
+
+		return Merged
+
+	def SongList(self, Theirs, Hidden):
+		# --> Note: works out which songs the phone should send and which the PC should offer, skipping removed ones both ways
+		Lib = self.Library
+		PathOf = Lib.FpMap()
+		Skip = set(Hidden)
+		TheirFps = {Item["Fp"] for Item in Theirs}
+		Send = [Item["Fp"] for Item in Theirs if Item["Fp"] not in PathOf and Item["Fp"] not in Skip]
+		Offer = []
+		Songs = {Song["Id"]: Song for Song in Lib.Songs()}
+		for Fp, Path in PathOf.items():
+			if Fp in TheirFps or Fp in Skip or not os.path.isfile(Path):
+				continue
+
+			Song = Songs.get(SongId(Path))
+			if not Song:
+				continue
+
+			Offer.append({"Fp": Fp, "Size": os.path.getsize(Path), "Name": os.path.basename(Path), "Title": Song["Title"], "Artist": Song["Artist"]})
+
+		return Send, Offer
+
+	def Receive(self, Fp, Name, Size, Stream):
+		# --> Note: a song from the phone is written next to the others in Music\Starfetch, checked, then added to the library
+		Folder = self.Library.SyncFolder()
+		os.makedirs(Folder, exist_ok=True)
+		Safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", os.path.basename(Name or "")).strip(" .") or f"{Fp}.mp3"
+		if not Safe.lower().endswith(MusicTypes):
+			Safe += ".mp3"
+
+		Target = os.path.join(Folder, Safe)
+		Stem, Ext = os.path.splitext(Target)
+		Number = 2
+		while os.path.exists(Target):
+			if os.path.getsize(Target) == Size and Fingerprint(Target) == Fp:
+				return Target
+
+			Target = f"{Stem} ({Number}){Ext}"
+			Number += 1
+
+		Part = Target + ".part"
+		Left = Size
+		with open(Part, "wb") as File:
+			while Left > 0:
+				Chunk = Stream.read(min(Left, 1 << 20))
+				if not Chunk:
+					break
+
+				File.write(Chunk)
+				Left -= len(Chunk)
+
+		if Left or Fingerprint(Part) != Fp:
+			os.remove(Part)
+			raise ValueError("the song arrived damaged")
+
+		os.replace(Part, Target)
+		Info = ProbeSong(self.Library.Ffmpeg, Target)
+		Stat = os.stat(Target)
+		Info["Size"], Info["Mtime"], Info["Fp"] = Stat.st_size, int(Stat.st_mtime), Fp
+		with self.Library.Lock:
+			self.Library.Cache[os.path.abspath(Target)] = Info
+			self.Library.SaveCache()
+			self.Library.Changed()
+
+		return Target
+
+	def Finish(self, Device):
+		# --> Note: songs that arrived during this sync couldn't be placed in likes and playlists yet, so the agreed lists are applied once more
+		Lib = self.Library
+		PathOf = Lib.FpMap()
+		if Device.get("Base"):
+			self.ApplyBook(Device["Base"], PathOf)
+
+		with Lib.Lock:
+			Device["LastSync"] = int(time.time())
+			Device["Known"] = sorted(PathOf)
+			Lib.SaveSync()
+			Lib.Changed()
+
+
+def LocalAddresses():
+	# --> Note: this PC's address on the home network, shown in Settings in case the phone can't find the PC by itself
+	import socket
+	Found = []
+	try:
+		Probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		Probe.connect(("192.168.0.1", 9))
+		Found.append(Probe.getsockname()[0])
+		Probe.close()
+	except OSError:
+		pass
+
+	try:
+		for Item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+			if Item[4][0] not in Found and PrivateAddress(Item[4][0]) and not Item[4][0].startswith("127."):
+				Found.append(Item[4][0])
+	except OSError:
+		pass
+
+	return [Address for Address in Found if PrivateAddress(Address) and not Address.startswith("127.")]
+
+
+def PrivateAddress(Address):
+	# --> Note: only devices on your own network (home Wi-Fi ranges) may talk to sync
+	Address = Address.replace("::ffff:", "")
+	Parts = Address.split(".")
+	if len(Parts) == 4 and all(Part.isdigit() for Part in Parts):
+		A, B = int(Parts[0]), int(Parts[1])
+		return A == 10 or A == 127 or (A == 172 and 16 <= B <= 31) or (A == 192 and B == 168) or (A == 169 and B == 254) or (A == 100 and 64 <= B <= 127)
+
+	return Address.lower().startswith(("fe80:", "fd", "fc")) or Address == "::1"
+
+
+class SyncHandler(http.server.BaseHTTPRequestHandler):
+	protocol_version = "HTTP/1.1"
+
+	def log_message(self, *Args):
+		pass
+
+	def Reply(self, Code, Value=None, Raw=None, Kind="application/json"):
+		Body = Raw if Raw is not None else json.dumps(Value if Value is not None else {}).encode("utf-8")
+		self.send_response(Code)
+		self.send_header("Content-Type", Kind)
+		self.send_header("Content-Length", str(len(Body)))
+		self.end_headers()
+		self.wfile.write(Body)
+
+	def ReadBody(self):
+		Size = int(self.headers.get("Content-Length") or 0)
+		if Size > 64 * 1024 * 1024:
+			raise ValueError("too big")
+
+		return json.loads(self.rfile.read(Size).decode("utf-8") or "{}") if Size else {}
+
+	def Allowed(self):
+		if not PrivateAddress(self.client_address[0]):
+			self.Reply(403, {"Error": "Only devices on your own network can sync"})
+			return None, None
+
+		DeviceId, Device = self.server.Sync.Device(self.headers.get("X-Token"))
+		if not Device:
+			self.Reply(401, {"Error": "This phone isn't paired with this PC any more. Pair it again."})
+			return None, None
+
+		return DeviceId, Device
+
+	def do_GET(self):
+		Sync = self.server.Sync
+		Path = urllib.parse.urlparse(self.path).path
+		DeviceId, Device = self.Allowed()
+		if not Device:
+			return
+
+		if Path == "/sync/hello":
+			self.Reply(200, {"Name": Sync.Library.Sync["PcName"], "Id": Sync.Library.Sync["PcId"], "Version": AppVersion})
+		elif Path.startswith("/sync/song/"):
+			Fp = Path.rsplit("/", 1)[1]
+			File = Sync.Library.FpMap().get(Fp)
+			if not File or not os.path.isfile(File):
+				self.Reply(404, {"Error": "That song isn't on the PC any more"})
+				return
+
+			Size = os.path.getsize(File)
+			self.send_response(200)
+			self.send_header("Content-Type", "application/octet-stream")
+			self.send_header("Content-Length", str(Size))
+			self.end_headers()
+			with open(File, "rb") as Source:
+				shutil.copyfileobj(Source, self.wfile, 1 << 20)
+		elif Path.startswith("/sync/cover/"):
+			Target = Sync.Library.CoverFile(Path.rsplit("/", 1)[1])
+			if not Target:
+				self.Reply(404, {})
+				return
+
+			with open(Target, "rb") as Source:
+				self.Reply(200, Raw=Source.read(), Kind="application/octet-stream")
+		else:
+			self.Reply(404, {})
+
+	def do_PUT(self):
+		Sync = self.server.Sync
+		Url = urllib.parse.urlparse(self.path)
+		DeviceId, Device = self.Allowed()
+		if not Device:
+			return
+
+		Size = int(self.headers.get("Content-Length") or 0)
+		try:
+			if Url.path.startswith("/sync/song/"):
+				Fp = Url.path.rsplit("/", 1)[1]
+				Name = urllib.parse.parse_qs(Url.query).get("name", [""])[0]
+				Sync.Note = f"Receiving {Name}"
+				Sync.Receive(Fp, Name, Size, self.rfile)
+				self.Reply(200, {"Ok": True})
+			elif Url.path.startswith("/sync/cover/"):
+				Sha = Url.path.rsplit("/", 1)[1]
+				Data = self.rfile.read(Size)
+				if hashlib.sha256(Data).hexdigest() != Sha:
+					self.Reply(400, {"Error": "The cover arrived damaged"})
+					return
+
+				Sync.Library.StoreCover(Data)
+				self.Reply(200, {"Ok": True})
+			else:
+				self.Reply(404, {})
+		except Exception as Error:
+			self.close_connection = True
+			self.Reply(500, {"Error": str(Error)})
+
+	def do_POST(self):
+		Sync = self.server.Sync
+		Path = urllib.parse.urlparse(self.path).path
+		try:
+			if Path == "/sync/pair":
+				if not PrivateAddress(self.client_address[0]):
+					self.Reply(403, {"Error": "Only devices on your own network can pair"})
+					return
+
+				Asked = self.ReadBody()
+				Token = Sync.Pair(Asked.get("Code"), Asked.get("Name"), str(Asked.get("DeviceId") or uuid.uuid4().hex)[:64])
+				if not Token:
+					self.Reply(403, {"Error": "That code didn't work. Check the code shown on the PC (it lasts five minutes) and try again."})
+					return
+
+				self.Reply(200, {"Token": Token, "Name": Sync.Library.Sync["PcName"], "Id": Sync.Library.Sync["PcId"]})
+				return
+
+			DeviceId, Device = self.Allowed()
+			if not Device:
+				return
+
+			Asked = self.ReadBody()
+			if Path == "/sync/book":
+				Sync.Note = f"Syncing with {Device['Name']}"
+				Merged = Sync.Merge(DeviceId, Device, Asked.get("Book") or {}, Asked.get("Base") or "")
+				# --> Note: the phone keeps this fingerprint of the agreed state and sends it back next time, so both sides know they start from the same one
+				self.Reply(200, {"Book": Merged, "Hash": BookHash(Merged)})
+			elif Path == "/sync/songs":
+				Send, Offer = Sync.SongList(Asked.get("Songs") or [], (Device.get("Base") or {}).get("Hidden", []))
+				Have = {Sha for Sha in Asked.get("Covers") or [] if Sync.Library.CoverFile(Sha)}
+				self.Reply(200, {"Send": Send, "Offer": Offer, "Covers": sorted(Have)})
+			elif Path == "/sync/done":
+				Sync.Finish(Device)
+				Sync.Note = ""
+				self.Reply(200, {"Ok": True})
+			elif Path == "/sync/unpair":
+				with Sync.Library.Lock:
+					Sync.Library.Sync["Devices"].pop(DeviceId, None)
+					Sync.Library.SaveSync()
+					Sync.Library.Changed()
+
+				self.Reply(200, {"Ok": True})
+			else:
+				self.Reply(404, {})
+		except Exception as Error:
+			self.Reply(500, {"Error": str(Error)})
+
+
+# --> The music window's own local server <--
+class MusicHandler(http.server.BaseHTTPRequestHandler):
+	protocol_version = "HTTP/1.1"
+	Library = None
+	Sync = None
+	Token = ""
+	Window = None
+	Folder = ""
+
+	def log_message(self, *Args):
+		pass
+
+	def Reply(self, Code, Value=None, Raw=None, Kind="application/json"):
+		Body = Raw if Raw is not None else json.dumps(Value if Value is not None else {}).encode("utf-8")
+		self.send_response(Code)
+		self.send_header("Content-Type", Kind)
+		self.send_header("Content-Length", str(len(Body)))
+		self.send_header("Cache-Control", "no-store")
+		self.end_headers()
+		self.wfile.write(Body)
+
+	def Trusted(self):
+		# --> Note: only this PC's own music window, which knows the secret token, may use this server
+		Host = (self.headers.get("Host") or "").split(":")[0]
+		Query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+		Given = self.headers.get("X-Token") or Query.get("t", [""])[0]
+		return Host in ("127.0.0.1", "localhost") and Given == MusicHandler.Token
+
+	def SendFile(self, Path, Kind):
+		Size = os.path.getsize(Path)
+		Start, End = 0, Size - 1
+		Asked = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+		if Asked and (Asked.group(1) or Asked.group(2)):
+			if Asked.group(1):
+				Start = int(Asked.group(1))
+				End = min(int(Asked.group(2)), Size - 1) if Asked.group(2) else Size - 1
+			else:
+				Start = max(0, Size - int(Asked.group(2)))
+
+			if Start > End or Start >= Size:
+				self.send_response(416)
+				self.send_header("Content-Range", f"bytes */{Size}")
+				self.send_header("Content-Length", "0")
+				self.end_headers()
+				return
+
+			self.send_response(206)
+			self.send_header("Content-Range", f"bytes {Start}-{End}/{Size}")
+		else:
+			self.send_response(200)
+
+		self.send_header("Content-Type", Kind)
+		self.send_header("Accept-Ranges", "bytes")
+		self.send_header("Content-Length", str(End - Start + 1))
+		self.send_header("Cache-Control", "no-store")
+		self.end_headers()
+		try:
+			with open(Path, "rb") as File:
+				File.seek(Start)
+				Left = End - Start + 1
+				while Left > 0:
+					Chunk = File.read(min(Left, 1 << 18))
+					if not Chunk:
+						break
+
+					self.wfile.write(Chunk)
+					Left -= len(Chunk)
+		except (ConnectionError, OSError):
+			self.close_connection = True
+
+	def do_GET(self):
+		Url = urllib.parse.urlparse(self.path)
+		Path = Url.path
+		if Path in ("/", "/index.html") or Path.startswith("/ui/"):
+			# --> Note: the page itself; it gets the token in its address and keeps it
+			Name = "music.html" if Path in ("/", "/index.html") else Path[4:]
+			Target = os.path.normpath(os.path.join(MusicHandler.Folder, Name))
+			if not Target.startswith(os.path.normpath(MusicHandler.Folder)) or not os.path.isfile(Target):
+				self.Reply(404, {})
+				return
+
+			Kind = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml"}.get(os.path.splitext(Target)[1], "application/octet-stream")
+			with open(Target, "rb") as File:
+				self.Reply(200, Raw=File.read(), Kind=Kind)
+			return
+
+		if not self.Trusted():
+			self.Reply(403, {})
+			return
+
+		Lib = MusicHandler.Library
+		Query = urllib.parse.parse_qs(Url.query)
+		if Path == "/api/library":
+			if os.path.exists(BootMarkerPath):
+				try:
+					os.remove(BootMarkerPath)
+				except OSError:
+					pass
+
+			self.Reply(200, Lib.Snapshot())
+		elif Path == "/api/revision":
+			self.Reply(200, {"Revision": Lib.Revision, "Scanning": Lib.Scanning, "ScanNote": Lib.ScanNote})
+		elif Path == "/api/hidden":
+			self.Reply(200, {"Songs": Lib.Songs(Hidden=True)})
+		elif Path == "/api/settings":
+			Sync = MusicHandler.Sync
+			Devices = [{"Id": Key, "Name": Value["Name"], "LastSync": Value.get("LastSync", 0)} for Key, Value in Lib.Sync["Devices"].items()]
+			self.Reply(200, {
+				"Folders": Lib.Setup.get("Folders", []), "SyncFolder": Lib.SyncFolder(), "Version": AppVersion, "PcName": Lib.Sync["PcName"],
+				"Devices": Devices, "Code": Sync.Code if Sync.Code and time.time() < Sync.CodeUntil else None, "CodeLeft": max(0, int(Sync.CodeUntil - time.time())),
+				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(),
+			})
+		elif Path == "/api/player":
+			self.Reply(200, Lib.Player)
+		elif Path == "/api/latest":
+			try:
+				Request = urllib.request.Request(f"{UpdateFeed}?t={int(time.time())}", headers={"User-Agent": f"{AppName}/{AppVersion}"})
+				with urllib.request.urlopen(Request, timeout=15) as Response:
+					Latest = str((json.loads(Response.read().decode("utf-8")).get("Desktop") or {}).get("Version") or "")
+
+				self.Reply(200, {"Version": AppVersion, "Latest": Latest, "Newer": bool(Latest) and ParseVersion(Latest) > ParseVersion(AppVersion)})
+			except Exception as Error:
+				self.Reply(200, {"Version": AppVersion, "Error": CleanError(str(Error))})
+		elif Path.startswith("/audio/"):
+			Target = Lib.PlayableFile(Path.rsplit("/", 1)[1])
+			if not Target:
+				self.Reply(404, {})
+				return
+
+			Kind = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".webm": "audio/webm"}.get(os.path.splitext(Target)[1].lower(), "application/octet-stream")
+			self.SendFile(Target, Kind)
+		elif Path.startswith("/art/"):
+			Target = Lib.ArtFile(Path.rsplit("/", 1)[1])
+			if not Target:
+				self.Reply(404, {})
+				return
+
+			self.SendFile(Target, "image/jpeg")
+		else:
+			self.Reply(404, {})
+
+	def do_POST(self):
+		Path = urllib.parse.urlparse(self.path).path
+		if Path == "/api/focus" and (self.headers.get("Host") or "").split(":")[0] in ("127.0.0.1", "localhost") and self.headers.get("X-Starfetch-Focus"):
+			# --> Note: a second copy of Starfetch Music asks this one to come to the front, then closes
+			Window = MusicHandler.Window
+			if Window:
+				try:
+					Window.restore()
+					Window.show()
+				except Exception:
+					pass
+
+			self.Reply(200, {"Ok": True})
+			return
+
+		if not self.Trusted():
+			self.Reply(403, {})
+			return
+
+		Lib = MusicHandler.Library
+		Size = int(self.headers.get("Content-Length") or 0)
+		Raw = self.rfile.read(Size) if Size else b""
+		if Path == "/api/cover":
+			Id = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0]
+			Lib.Edit(Id, CoverBytes=Raw)
+			self.Reply(200, {"Ok": True})
+			return
+
+		Asked = json.loads(Raw.decode("utf-8") or "{}") if Raw else {}
+		Result = {"Ok": True}
+		if Path == "/api/like":
+			Lib.SetLiked(Asked.get("Id"), bool(Asked.get("On")))
+		elif Path == "/api/hide":
+			Lib.SetHidden(Asked.get("Ids") or [], bool(Asked.get("On", True)))
+		elif Path == "/api/playlist/create":
+			Result["Id"] = Lib.CreateList(Asked.get("Name"), Asked.get("Songs") or [])
+		elif Path == "/api/playlist/change":
+			Lib.ChangeList(Asked.get("Id"), Name=Asked.get("Name"), Add=Asked.get("Add"), Remove=Asked.get("Remove"), Order=Asked.get("Order"), Delete=bool(Asked.get("Delete")))
+		elif Path == "/api/edit":
+			Lib.Edit(Asked.get("Id"), Title=Asked.get("Title"), Artist=Asked.get("Artist"), Album=Asked.get("Album"), Reset=bool(Asked.get("Reset")))
+		elif Path == "/api/rescan":
+			Lib.ScanLater()
+		elif Path == "/api/folders":
+			Lib.Setup["Folders"] = [Folder for Folder in Asked.get("Folders") or [] if isinstance(Folder, str) and Folder.strip()]
+			Lib.SaveSetup()
+			Lib.ScanLater()
+		elif Path == "/api/pickfolder":
+			Window = MusicHandler.Window
+			Kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+			Picked = Window.create_file_dialog(Kind) if Window else None
+			Result["Folder"] = (Picked[0] if isinstance(Picked, (list, tuple)) else Picked) if Picked else None
+		elif Path == "/api/reveal":
+			Target = Lib.PathOf(Asked.get("Id"))
+			if Target:
+				RevealPath(Target)
+		elif Path == "/api/player":
+			Lib.Player = Asked
+			WriteJson(MusicPath("player.json"), Asked)
+		elif Path == "/api/pair":
+			Result["Code"] = MusicHandler.Sync.NewCode()
+		elif Path == "/api/unpair":
+			with Lib.Lock:
+				Lib.Sync["Devices"].pop(Asked.get("Id"), None)
+				Lib.SaveSync()
+		elif Path == "/api/rename-pc":
+			with Lib.Lock:
+				Lib.Sync["PcName"] = (Asked.get("Name") or "").strip()[:60] or Lib.Sync["PcName"]
+				Lib.SaveSync()
+		elif Path == "/api/open-starfetch":
+			Command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.join(SourceDir, "app.py")]
+			subprocess.Popen(Command, creationflags=NoWindow())
+		else:
+			self.Reply(404, {})
+			return
+
+		self.Reply(200, Result)
+
+
+def MusicUiFolder():
+	for Folder in (os.path.join(SourceDir, "ui"), os.path.join(BundleDir, "ui")):
+		if os.path.isfile(os.path.join(Folder, "music.html")):
+			return Folder
+
+	return os.path.join(SourceDir, "ui")
+
+
+def StartMusicServers(Headless=False):
+	Library = MusicLibrary()
+	Sync = MusicSync(Library)
+	MusicHandler.Library = Library
+	MusicHandler.Sync = Sync
+	MusicHandler.Token = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
+	MusicHandler.Folder = MusicUiFolder()
+	try:
+		Server = http.server.ThreadingHTTPServer(("127.0.0.1", MusicUiPort), MusicHandler)
+	except OSError:
+		Server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MusicHandler)
+
+	Server.daemon_threads = True
+	threading.Thread(target=Server.serve_forever, daemon=True).start()
+	Sync.Start()
+	Library.ScanLater()
+	return Library, Sync, Server.server_address[1]
+
+
+def MusicIconPath():
+	# --> Note: copied to a fixed place, since shortcuts need an icon path that doesn't move when Starfetch updates
+	Stable = os.path.join(DataDir, "music.ico")
+	for Folder in (os.path.join(SourceDir, "assets"), os.path.join(BundleDir, "assets")):
+		Source = os.path.join(Folder, "music.ico")
+		if os.path.isfile(Source):
+			try:
+				if not os.path.isfile(Stable) or os.path.getsize(Stable) != os.path.getsize(Source):
+					os.makedirs(DataDir, exist_ok=True)
+					shutil.copyfile(Source, Stable)
+			except OSError:
+				return Source
+
+			return Stable
+
+	return Stable if os.path.isfile(Stable) else None
+
+
+def MusicCommand():
+	# --> Note: the same program started with --music; when running from source, pythonw keeps a console window away
+	if getattr(sys, "frozen", False):
+		return sys.executable, "--music"
+
+	Quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+	return (Quiet if os.path.isfile(Quiet) else sys.executable), f'"{os.path.join(SourceDir, "app.py")}" --music'
+
+
+def OpenMusicApp():
+	Program, Args = MusicCommand()
+	if getattr(sys, "frozen", False):
+		subprocess.Popen([Program, "--music"], creationflags=NoWindow())
+	else:
+		subprocess.Popen([Program, os.path.join(SourceDir, "app.py"), "--music"], creationflags=NoWindow())
+
+
+def MakeMusicShortcuts(Force=False):
+	# --> Note: puts "Starfetch Music" in the Start menu and on the desktop once, with its own icon, so it opens like its own app
+	if os.name != "nt":
+		return False
+
+	Marker = os.path.join(DataDir, "music-shortcuts.txt")
+	if os.path.exists(Marker) and not Force:
+		return True
+
+	Program, Args = MusicCommand()
+	Script = (
+		"$Shell = New-Object -ComObject WScript.Shell; "
+		"foreach ($Place in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) { "
+		"$Link = $Shell.CreateShortcut((Join-Path $Place 'Starfetch Music.lnk')); "
+		"$Link.TargetPath = $env:SF_TARGET; $Link.Arguments = $env:SF_ARGS; $Link.WorkingDirectory = $env:SF_DIR; "
+		"if ($env:SF_ICON) { $Link.IconLocation = $env:SF_ICON }; $Link.Description = 'Starfetch Music'; $Link.Save() }"
+	)
+	Env = dict(os.environ, SF_TARGET=Program, SF_ARGS=Args, SF_DIR=os.path.dirname(Program), SF_ICON=MusicIconPath() or "")
+	try:
+		Result = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", Script], env=Env, capture_output=True, timeout=60, creationflags=NoWindow())
+		if Result.returncode == 0:
+			with open(Marker, "w") as File:
+				File.write(AppVersion)
+
+			return True
+	except Exception:
+		pass
+
+	return False
+
+
+def SetWindowIcon(Title, Icon):
+	# --> Note: gives the music window its own icon in the title bar and taskbar
+	if os.name != "nt" or not Icon:
+		return
+
+	try:
+		User = ctypes.windll.user32
+		User.LoadImageW.restype = ctypes.c_void_p
+		User.FindWindowW.restype = ctypes.c_void_p
+		User.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+		Handle = None
+		for _ in range(40):
+			Handle = User.FindWindowW(None, Title)
+			if Handle:
+				break
+
+			time.sleep(0.1)
+
+		if not Handle:
+			return
+
+		for Which, Side in ((1, 256), (0, 32)):
+			Picture = User.LoadImageW(None, Icon, 1, Side, Side, 0x10)
+			if Picture:
+				User.SendMessageW(Handle, 0x80, Which, Picture)
+	except Exception:
+		pass
+
+
+def MusicMain():
+	FixStreams()
+	# --> Note: if Starfetch Music is already open, that window comes to the front instead of a second copy opening
+	try:
+		Opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+		Request = urllib.request.Request(f"http://127.0.0.1:{MusicUiPort}/api/focus", data=b"{}", method="POST", headers={"X-Starfetch-Focus": "1"})
+		with Opener.open(Request, timeout=1.5) as Response:
+			if Response.status == 200:
+				return
+	except Exception:
+		pass
+
+	if os.name == "nt":
+		try:
+			ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Starfetch.Music")
+		except Exception:
+			pass
+
+	Library, Sync, Port = StartMusicServers()
+	Window = webview.create_window("Starfetch Music", url=f"http://127.0.0.1:{Port}/?t={MusicHandler.Token}", width=1280, height=820, min_size=(900, 600), background_color="#0b0b10")
+	MusicHandler.Window = Window
+	threading.Thread(target=SetWindowIcon, args=("Starfetch Music", MusicIconPath()), daemon=True).start()
+	webview.start(debug="--debug" in sys.argv)
+
+
 # --> Main <--
 def Main():
+	if "--music" in sys.argv:
+		MusicMain()
+		return
+
 	FixStreams()
 	Bridge = Api(ImportYtDlp(), ImportGalleryDl())
 	if os.environ.get("STARFETCH_NOTICE"):

@@ -215,6 +215,19 @@ public final class Playlists {
 		Save();
 	}
 
+	public synchronized void ReplaceAll(List<Playlist> Lists, List<String> NewLiked, List<String> NewHidden) {
+		// --> Note: used by sync, which works out the whole agreed set of playlists, liked and removed songs at once
+		All.clear();
+		All.addAll(Lists);
+		Liked.clear();
+		Liked.addAll(NewLiked);
+		Hidden.clear();
+		Hidden.addAll(NewHidden);
+		Save();
+		WriteText(LikedStore, new JSONArray(Liked).toString());
+		WriteText(HiddenStore, new JSONArray(Hidden).toString());
+	}
+
 	public Playlist Find(String Id) {
 		for (Playlist Entry : All) {
 			if (Entry.Id.equals(Id)) return Entry;

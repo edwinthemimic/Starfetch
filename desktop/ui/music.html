@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starfetch Music</title>
+<link rel="icon" href="/ui/music-icon.png">
+<style>
+	/* --> Colors (the same as Starfetch Music on the phone) <-- */
+	:root {
+		--Bg: #0b0c10;
+		--Surface: #16181f;
+		--Raised: #1f222b;
+		--Hover: #262a35;
+		--Line: #2e323d;
+		--Text: #f3f5fa;
+		--Muted: #9aa1b2;
+		--Faint: #6b7385;
+		--Accent: #8fb4ff;
+		--Danger: #ff7a85;
+		--Good: #6fe3a1;
+		--BrandA: #8f6bff;
+		--BrandB: #ff6bb5;
+		--Row: 56px;
+	}
+
+	* { box-sizing: border-box; }
+	html, body { margin: 0; height: 100%; background: var(--Bg); color: var(--Text); font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+	button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+	input { font: inherit; color: var(--Text); }
+	svg { display: block; }
+	::-webkit-scrollbar { width: 12px; height: 12px; }
+	::-webkit-scrollbar-thumb { background: #ffffff26; border-radius: 8px; border: 3px solid transparent; background-clip: padding-box; }
+	::-webkit-scrollbar-thumb:hover { background-color: #ffffff40; }
+
+	/* --> Layout <-- */
+	#App { display: grid; grid-template-columns: 248px 1fr auto; grid-template-rows: 1fr 92px; height: 100vh; gap: 8px; padding: 8px; }
+	#Side { grid-row: 1; background: var(--Surface); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+	#Main { grid-row: 1; background: var(--Surface); border-radius: 12px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+	#QueuePane { grid-row: 1; width: 320px; background: var(--Surface); border-radius: 12px; display: none; flex-direction: column; overflow: hidden; }
+	#App.ShowQueue #QueuePane { display: flex; }
+	#Bar { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: 1fr minmax(380px, 1.4fr) 1fr; align-items: center; padding: 0 8px; }
+
+	/* --> Sidebar <-- */
+	.Brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 14px; font-weight: 750; font-size: 16px; }
+	.Brand img { width: 30px; height: 30px; }
+	.Nav { padding: 0 8px; }
+	.NavItem { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 12px; border-radius: 8px; color: var(--Muted); font-weight: 600; text-align: left; }
+	.NavItem:hover { color: var(--Text); background: var(--Raised); }
+	.NavItem.On { color: var(--Text); background: var(--Raised); }
+	.NavItem svg { width: 22px; height: 22px; flex: none; }
+	.SideHead { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 8px; color: var(--Muted); font-weight: 700; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+	.SideHead button { color: var(--Muted); border-radius: 50%; width: 28px; height: 28px; display: grid; place-items: center; }
+	.SideHead button:hover { color: var(--Text); background: var(--Raised); }
+	#Lists { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
+	.ListItem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px; border-radius: 8px; text-align: left; }
+	.ListItem:hover, .ListItem.On { background: var(--Raised); }
+	.ListItem .Tile { width: 44px; height: 44px; border-radius: 6px; flex: none; display: grid; place-items: center; background: var(--Raised); color: var(--Muted); overflow: hidden; }
+	.ListItem .Tile.Liked { background: linear-gradient(135deg, #4a2bd6, #8fd3ff); color: #fff; }
+	.ListItem .Words { min-width: 0; }
+	.ListItem .Name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.ListItem .Sub { color: var(--Muted); font-size: 12.5px; }
+	.SideFoot { border-top: 1px solid var(--Line); padding: 8px; }
+	.SyncPill { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: var(--Muted); font-size: 12.5px; width: 100%; text-align: left; }
+	.SyncPill:hover { background: var(--Raised); color: var(--Text); }
+	.Dot { width: 8px; height: 8px; border-radius: 50%; background: var(--Faint); flex: none; }
+	.Dot.Good { background: var(--Good); }
+	.Dot.Busy { background: var(--Accent); animation: Pulse 1s infinite alternate; }
+	@keyframes Pulse { to { opacity: .3; } }
+
+	/* --> Main area <-- */
+	#Top { display: flex; align-items: center; gap: 10px; padding: 14px 20px; position: absolute; top: 0; left: 0; right: 12px; z-index: 5; transition: background .2s; }
+	#Top.Solid { background: #16181fee; backdrop-filter: blur(12px); }
+	.Round { width: 34px; height: 34px; border-radius: 50%; background: #0b0c10b0; display: grid; place-items: center; color: var(--Text); }
+	.Round:disabled { opacity: .35; cursor: default; }
+	.Search { flex: 0 1 380px; display: flex; align-items: center; gap: 10px; background: var(--Raised); border-radius: 24px; padding: 0 14px; height: 40px; border: 1px solid transparent; }
+	.Search:focus-within { border-color: var(--Line); background: var(--Hover); }
+	.Search input { flex: 1; background: none; border: 0; outline: none; }
+	.Search svg { color: var(--Muted); }
+	#ScanNote { color: var(--Muted); font-size: 12.5px; margin-left: auto; }
+	#View { flex: 1; overflow-y: auto; overflow-x: hidden; }
+	.Page { padding: 72px 28px 32px; }
+
+	/* --> Headers <-- */
+	.Hero { display: flex; align-items: flex-end; gap: 24px; padding: 84px 28px 24px; background: linear-gradient(180deg, var(--Tint, #3a3f55) 0%, var(--Surface) 100%); }
+	.Hero .Cover { width: 200px; height: 200px; border-radius: 8px; box-shadow: 0 8px 40px #0008; flex: none; background: var(--Raised) center/cover; display: grid; place-items: center; color: var(--Faint); overflow: hidden; }
+	.Hero .Cover.Liked { background: linear-gradient(135deg, #4a2bd6, #8fd3ff); color: #fff; }
+	.Hero .Cover svg { width: 72px; height: 72px; }
+	.Hero .Kind { font-size: 12.5px; font-weight: 700; }
+	.Hero h1 { font-size: clamp(32px, 5vw, 72px); line-height: 1.05; margin: 6px 0 12px; font-weight: 850; letter-spacing: -.02em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+	.Hero .Meta { color: #ffffffd0; font-size: 13.5px; }
+	.Actions { display: flex; align-items: center; gap: 18px; padding: 20px 28px; }
+	.BigPlay { width: 56px; height: 56px; border-radius: 50%; background: var(--Accent); color: #0b0c10; display: grid; place-items: center; box-shadow: 0 8px 20px #0006; transition: transform .1s; }
+	.BigPlay:hover { transform: scale(1.05); }
+	.BigPlay svg { width: 26px; height: 26px; }
+	.Ghost { color: var(--Muted); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; }
+	.Ghost:hover { color: var(--Text); }
+	.Ghost.On { color: var(--Accent); }
+	.Ghost svg { width: 26px; height: 26px; }
+	h2 { font-size: 22px; margin: 26px 0 14px; font-weight: 800; }
+	.Pill { padding: 8px 16px; border-radius: 20px; background: var(--Raised); font-weight: 600; font-size: 13px; }
+	.Pill:hover { background: var(--Hover); }
+	.Pill.Primary { background: var(--Accent); color: #0b0c10; }
+	.Pill.Danger { color: var(--Danger); }
+
+	/* --> Song table <-- */
+	.Table { padding: 0 20px 24px; }
+	.Head, .Row { display: grid; grid-template-columns: 44px minmax(200px, 4fr) minmax(120px, 3fr) 110px 44px 64px; align-items: center; gap: 12px; padding: 0 12px; }
+	.Table.NoAlbum .Head, .Table.NoAlbum .Row { grid-template-columns: 44px minmax(200px, 6fr) 110px 44px 64px; }
+	.Table.NoAlbum .AlbumCell { display: none; }
+	.Head { height: 36px; color: var(--Muted); font-size: 12.5px; border-bottom: 1px solid var(--Line); margin-bottom: 8px; position: sticky; top: 64px; background: var(--Surface); z-index: 2; }
+	.Head .Sort { cursor: pointer; }
+	.Head .Sort:hover { color: var(--Text); }
+	.Row { height: var(--Row); border-radius: 6px; color: var(--Muted); position: absolute; left: 20px; right: 20px; }
+	.Row:hover { background: var(--Raised); }
+	.Row.Sel { background: var(--Hover); }
+	.Row .Num { text-align: right; font-variant-numeric: tabular-nums; }
+	.Row .Num .PlayIcon { display: none; color: var(--Text); margin-left: auto; }
+	.Row:hover .Num span { display: none; }
+	.Row:hover .Num .PlayIcon { display: block; }
+	.Row.Playing .Title { color: var(--Accent); }
+	.Row.Playing .Num span { color: var(--Accent); }
+	.Song { display: flex; align-items: center; gap: 12px; min-width: 0; }
+	.Thumb { width: 40px; height: 40px; border-radius: 4px; background: var(--Raised); flex: none; display: grid; place-items: center; color: var(--Faint); overflow: hidden; }
+	.Thumb img { width: 100%; height: 100%; object-fit: cover; }
+	.Title { color: var(--Text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+	.Artist { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.Link:hover { color: var(--Text); text-decoration: underline; cursor: pointer; }
+	.AlbumCell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+	.Heart { color: var(--Muted); opacity: 0; display: grid; place-items: center; }
+	.Row:hover .Heart, .Heart.On { opacity: 1; }
+	.Heart.On { color: var(--Accent); }
+	.Len { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+	.Bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+	.Bars i { width: 3px; background: var(--Accent); animation: Bar .8s infinite ease-in-out alternate; }
+	.Bars i:nth-child(2) { animation-delay: .2s; }
+	.Bars i:nth-child(3) { animation-delay: .4s; }
+	.Paused .Bars i { animation-play-state: paused; }
+	@keyframes Bar { from { height: 3px; } to { height: 14px; } }
+	.Empty { color: var(--Muted); padding: 40px 28px; font-size: 15px; }
+	.Empty b { color: var(--Text); display: block; font-size: 20px; margin-bottom: 8px; }
+
+	/* --> Cards <-- */
+	.Grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
+	.Card { padding: 12px; border-radius: 8px; text-align: left; position: relative; }
+	.Card:hover { background: var(--Raised); }
+	.Card .Art { aspect-ratio: 1; border-radius: 6px; background: var(--Raised) center/cover; margin-bottom: 10px; display: grid; place-items: center; color: var(--Faint); box-shadow: 0 6px 18px #0005; overflow: hidden; }
+	.Card .Art.Circle { border-radius: 50%; }
+	.Card .Art svg { width: 48px; height: 48px; }
+	.Card .Name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.Card .Sub { color: var(--Muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+	.Card .Hover { position: absolute; right: 20px; top: calc(100% - 118px); width: 46px; height: 46px; border-radius: 50%; background: var(--Accent); color: #0b0c10; display: grid; place-items: center; opacity: 0; transform: translateY(8px); transition: .2s; box-shadow: 0 8px 16px #0007; }
+	.Card:hover .Hover { opacity: 1; transform: none; }
+	.Quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+	.QuickItem { display: flex; align-items: center; gap: 14px; background: #ffffff10; border-radius: 6px; overflow: hidden; font-weight: 700; text-align: left; height: 64px; }
+	.QuickItem:hover { background: #ffffff1c; }
+	.QuickItem .Tile { width: 64px; height: 64px; display: grid; place-items: center; background: var(--Raised) center/cover; flex: none; color: #fff; }
+
+	/* --> Player bar <-- */
+	.Now { display: flex; align-items: center; gap: 14px; min-width: 0; }
+	.Now .Thumb { width: 58px; height: 58px; border-radius: 6px; }
+	.Now .Words { min-width: 0; }
+	.Now .Title { font-size: 14px; }
+	.Controls { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+	.Buttons { display: flex; align-items: center; gap: 18px; }
+	.Ctl { color: var(--Muted); width: 32px; height: 32px; display: grid; place-items: center; position: relative; }
+	.Ctl:hover { color: var(--Text); }
+	.Ctl.On { color: var(--Accent); }
+	.Ctl.On::after { content: ""; position: absolute; bottom: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--Accent); }
+	.Ctl .One { position: absolute; font-size: 9px; font-weight: 800; top: 9px; }
+	.Toggle { width: 38px; height: 38px; border-radius: 50%; background: var(--Text); color: #0b0c10; display: grid; place-items: center; }
+	.Toggle:hover { transform: scale(1.06); }
+	.Seek { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 12px; color: var(--Muted); font-variant-numeric: tabular-nums; }
+	.Seek span { width: 44px; }
+	.Seek span:first-child { text-align: right; }
+	.Slider { -webkit-appearance: none; appearance: none; flex: 1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--Fill, var(--Text)) var(--At, 0%), #ffffff30 var(--At, 0%)); outline: none; cursor: pointer; }
+	.Slider:hover { --Fill: var(--Accent); }
+	.Slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; opacity: 0; }
+	.Slider:hover::-webkit-slider-thumb { opacity: 1; }
+	.Right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+	.Right .Slider { flex: 0 1 110px; }
+
+	/* --> Queue <-- */
+	#QueuePane .Inner { overflow-y: auto; flex: 1; padding: 0 8px 16px; }
+	#QueuePane h3 { margin: 18px 12px 8px; font-size: 15px; }
+	.QueueTop { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 0; font-weight: 800; font-size: 16px; }
+	.QRow { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+	.QRow:hover { background: var(--Raised); }
+	.QRow .Words { min-width: 0; flex: 1; }
+	.QRow .Title { font-size: 13.5px; }
+	.QRow .Artist { color: var(--Muted); font-size: 12px; }
+	.QRow.Current .Title { color: var(--Accent); }
+	.QRow .Thumb { width: 40px; height: 40px; }
+	.QRow .X { opacity: 0; color: var(--Muted); }
+	.QRow:hover .X { opacity: 1; }
+
+	/* --> Menus, dialogs, toasts <-- */
+	.Menu { position: fixed; z-index: 50; background: #282b35; border-radius: 6px; padding: 4px; min-width: 220px; box-shadow: 0 16px 40px #000a; font-size: 13.5px; }
+	.Menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 3px; text-align: left; }
+	.Menu button:hover { background: #ffffff14; }
+	.Menu hr { border: 0; border-top: 1px solid #ffffff1a; margin: 4px 0; }
+	.Menu .Danger { color: var(--Danger); }
+	.Shade { position: fixed; inset: 0; background: #000a; z-index: 40; display: grid; place-items: center; }
+	.Dialog { background: var(--Raised); border-radius: 10px; padding: 24px; width: min(520px, 92vw); box-shadow: 0 24px 60px #000c; }
+	.Dialog h3 { margin: 0 0 18px; font-size: 22px; }
+	.Dialog label { display: block; color: var(--Muted); font-size: 12.5px; margin: 12px 0 6px; font-weight: 600; }
+	.Dialog input[type=text] { width: 100%; background: #ffffff12; border: 1px solid transparent; border-radius: 6px; padding: 10px 12px; outline: none; }
+	.Dialog input[type=text]:focus { border-color: var(--Line); background: #ffffff1a; }
+	.Dialog .Buttons { justify-content: flex-end; margin-top: 22px; gap: 10px; }
+	.EditRow { display: flex; gap: 18px; }
+	.EditCover { width: 150px; height: 150px; border-radius: 6px; background: #ffffff10 center/cover; flex: none; display: grid; place-items: center; color: var(--Muted); cursor: pointer; position: relative; overflow: hidden; }
+	.EditCover span { position: absolute; inset: auto 0 0 0; background: #000a; font-size: 12px; text-align: center; padding: 6px; opacity: 0; }
+	.EditCover:hover span { opacity: 1; }
+	#Toasts { position: fixed; bottom: 108px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+	.Toast { background: var(--Accent); color: #0b0c10; padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 8px 24px #0008; animation: In .2s; }
+	.Toast.Bad { background: var(--Danger); }
+	@keyframes In { from { opacity: 0; transform: translateY(8px); } }
+
+	/* --> Settings <-- */
+	.Section { background: var(--Raised); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; max-width: 820px; }
+	.Section h3 { margin: 0 0 4px; font-size: 16px; }
+	.Section p { color: var(--Muted); margin: 4px 0 12px; font-size: 13.5px; }
+	.FolderRow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--Line); }
+	.FolderRow:first-of-type { border-top: 0; }
+	.FolderRow .Path { flex: 1; font-size: 13.5px; word-break: break-all; }
+	.Code { font-size: 44px; font-weight: 850; letter-spacing: .2em; color: var(--Accent); margin: 8px 0; font-variant-numeric: tabular-nums; }
+	.Steps { color: var(--Muted); margin: 8px 0 0 18px; padding: 0; font-size: 13.5px; }
+	.Steps li { margin: 4px 0; }
+	.Steps b { color: var(--Text); }
+	.Field { display: flex; gap: 10px; align-items: center; }
+	.Field input { background: #ffffff12; border: 1px solid transparent; border-radius: 6px; padding: 8px 12px; outline: none; }
+	.Banner { margin: 0 0 16px; padding: 12px 16px; border-radius: 8px; background: #8fb4ff22; color: var(--Text); display: flex; align-items: center; gap: 12px; max-width: 820px; }
+</style>
+</head>
+<body>
+<div id="App">
+	<aside id="Side">
+		<div class="Brand"><img src="/ui/music-icon.png" alt="">Starfetch Music</div>
+		<nav class="Nav" id="Nav"></nav>
+		<div class="SideHead">Your library <button id="NewList" title="Create playlist"></button></div>
+		<div id="Lists"></div>
+		<div class="SideFoot"><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button></div>
+	</aside>
+	<main id="Main">
+		<div id="Top">
+			<button class="Round" id="Back" title="Back"></button>
+			<button class="Round" id="Forward" title="Forward"></button>
+			<label class="Search"><span id="SearchIcon"></span><input id="SearchBox" placeholder="What do you want to play?" spellcheck="false"></label>
+			<span id="ScanNote"></span>
+		</div>
+		<div id="View"></div>
+	</main>
+	<aside id="QueuePane">
+		<div class="QueueTop">Queue <button class="Ctl" id="CloseQueue" title="Close"></button></div>
+		<div class="Inner" id="QueueList"></div>
+	</aside>
+	<footer id="Bar">
+		<div class="Now" id="Now"></div>
+		<div class="Controls">
+			<div class="Buttons">
+				<button class="Ctl" id="Shuffle" title="Shuffle"></button>
+				<button class="Ctl" id="Prev" title="Previous"></button>
+				<button class="Toggle" id="PlayPause" title="Play"></button>
+				<button class="Ctl" id="Next" title="Next"></button>
+				<button class="Ctl" id="Repeat" title="Repeat"></button>
+			</div>
+			<div class="Seek"><span id="Elapsed">0:00</span><input type="range" class="Slider" id="SeekBar" min="0" max="1000" value="0"><span id="Total">0:00</span></div>
+		</div>
+		<div class="Right">
+			<button class="Ctl" id="QueueButton" title="Queue"></button>
+			<button class="Ctl" id="Mute" title="Mute"></button>
+			<input type="range" class="Slider" id="Volume" min="0" max="100" value="80">
+		</div>
+	</footer>
+</div>
+<div id="Toasts"></div>
+<audio id="Audio" preload="auto"></audio>
+<script>
+// --> Setup <--
+const Token = new URLSearchParams(location.search).get("t") || sessionStorage.getItem("Token") || "";
+sessionStorage.setItem("Token", Token);
+history.replaceState(null, "", "/");
+const Audio = document.getElementById("Audio");
+const $ = Id => document.getElementById(Id);
+
+// --> Icons (paths in a 24 by 24 box) <--
+const Paths = {
+	Home: "M12 3 2 11h3v9h6v-6h2v6h6v-9h3z",
+	Songs: "M12 3v10.55A4 4 0 1 0 14 17V7h4V3z",
+	Album: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
+	Artist: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z",
+	Heart: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z",
+	HeartLine: "M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z",
+	Plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
+	List: "M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z",
+	Search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+	Back: "M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z",
+	Forward: "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
+	Play: "M8 5v14l11-7z",
+	Pause: "M6 19h4V5H6zm8-14v14h4V5z",
+	Prev: "M6 6h2v12H6zm3.5 6 8.5 6V6z",
+	Next: "M6 18l8.5-6L6 6zM16 6v12h2V6z",
+	Shuffle: "M10.59 9.17 5.41 4 4 5.41l5.17 5.17zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04z",
+	Repeat: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z",
+	Queue: "M15 6H3v2h12zm0 4H3v2h12zM3 16h8v-2H3zM17 6v8.18A3 3 0 1 0 19 17V8h3V6z",
+	Volume: "M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
+	Mute: "M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9zM12 4 9.91 6.09 12 8.18z",
+	Close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+	Phone: "M17 1H7c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zm0 18H7V5h10z",
+	Settings: "M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.93 2h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.73 8.47a.48.48 0 0 0 .12.61l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z",
+	More: "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+	Clock: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z",
+};
+function Icon(Name, Size = 24) {
+	return `<svg width="${Size}" height="${Size}" viewBox="0 0 24 24" fill="currentColor"><path d="${Paths[Name]}"/></svg>`;
+}
+function Esc(Text) {
+	return String(Text ?? "").replace(/[&<>"']/g, C => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[C]));
+}
+function Time(Ms) {
+	const S = Math.max(0, Math.floor((Ms || 0) / 1000));
+	const H = Math.floor(S / 3600), M = Math.floor(S % 3600 / 60), R = S % 60;
+	return H ? `${H}:${String(M).padStart(2, "0")}:${String(R).padStart(2, "0")}` : `${M}:${String(R).padStart(2, "0")}`;
+}
+function LongTime(Ms) {
+	if ((Ms || 0) < 60000) return `${Math.round((Ms || 0) / 1000)} sec`;
+	const Min = Math.round((Ms || 0) / 60000);
+	return Min >= 60 ? `${Math.floor(Min / 60)} hr ${Min % 60} min` : `${Min} min`;
+}
+function Count(N, Word) {
+	return `${N.toLocaleString()} ${Word}${N === 1 ? "" : "s"}`;
+}
+
+// --> Talking to Starfetch <--
+async function Api(Path, Body) {
+	const Options = { headers: { "X-Token": Token } };
+	if (Body !== undefined) {
+		Options.method = "POST";
+		Options.body = Body instanceof Blob ? Body : JSON.stringify(Body);
+	}
+	const Answer = await fetch(Path, Options);
+	if (!Answer.ok) throw new Error(`${Answer.status}`);
+	return Answer.json();
+}
+const ArtUrl = Id => `/art/${Id}?t=${encodeURIComponent(Token)}`;
+const AudioUrl = Id => `/audio/${Id}?t=${encodeURIComponent(Token)}`;
+
+function Toast(Text, Bad) {
+	const Item = document.createElement("div");
+	Item.className = "Toast" + (Bad ? " Bad" : "");
+	Item.textContent = Text;
+	$("Toasts").appendChild(Item);
+	setTimeout(() => Item.remove(), 3200);
+}
+
+// --> Library state <--
+const Lib = { Revision: 0, Songs: [], ById: new Map(), Liked: [], LikedSet: new Set(), Playlists: [], HiddenCount: 0 };
+
+async function LoadLibrary() {
+	const Data = await Api("/api/library");
+	Lib.Revision = Data.Revision;
+	Lib.Songs = Data.Songs;
+	Lib.ById = new Map(Data.Songs.map(Song => [Song.Id, Song]));
+	Lib.Liked = Data.Liked.filter(Id => Lib.ById.has(Id));
+	Lib.LikedSet = new Set(Lib.Liked);
+	Lib.Playlists = Data.Playlists;
+	Lib.HiddenCount = Data.HiddenCount;
+	$("ScanNote").textContent = Data.Scanning ? (Data.ScanNote || "Looking for songs…") : "";
+	BuildSide();
+	Render(true);
+	RenderNow();
+	RenderQueue();
+}
+
+function Albums() {
+	const Groups = new Map();
+	for (const Song of Lib.Songs) {
+		const Key = (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase();
+		if (!Groups.has(Key)) Groups.set(Key, { Key, Name: Song.Album, Artist: Song.AlbumArtist, Songs: [] });
+		Groups.get(Key).Songs.push(Song);
+	}
+	for (const Group of Groups.values()) {
+		Group.Songs.sort((A, B) => (A.Track || 999) - (B.Track || 999) || A.Title.localeCompare(B.Title));
+		Group.Cover = Group.Songs.find(Song => Song.Art);
+		Group.Added = Math.max(...Group.Songs.map(Song => Song.Added));
+	}
+	return [...Groups.values()].sort((A, B) => A.Name.localeCompare(B.Name));
+}
+
+function Artists() {
+	const Groups = new Map();
+	for (const Song of Lib.Songs) {
+		const Key = Song.Artist.toLowerCase();
+		if (!Groups.has(Key)) Groups.set(Key, { Key, Name: Song.Artist, Songs: [] });
+		Groups.get(Key).Songs.push(Song);
+	}
+	for (const Group of Groups.values()) Group.Cover = Group.Songs.find(Song => Song.Art);
+	return [...Groups.values()].sort((A, B) => A.Name.localeCompare(B.Name));
+}
+
+// --> Pages and history <--
+let Here = { Kind: "Home" };
+const Past = [], Ahead = [];
+function Go(Place, Remember = true) {
+	if (Remember) {
+		Past.push(Here);
+		Ahead.length = 0;
+	}
+	Here = Place;
+	if (Place.Kind !== "Search") $("SearchBox").value = "";
+	Render();
+}
+$("Back").onclick = () => {
+	if (!Past.length) return;
+	Ahead.push(Here);
+	Here = Past.pop();
+	Render();
+};
+$("Forward").onclick = () => {
+	if (!Ahead.length) return;
+	Past.push(Here);
+	Here = Ahead.pop();
+	Render();
+};
+
+function BuildSide() {
+	const Items = [["Home", "Home", "Home"], ["Songs", "Songs", "Songs"], ["Albums", "Album", "Albums"], ["Artists", "Artist", "Artists"]];
+	$("Nav").innerHTML = Items.map(([Kind, IconName, Label]) => `<button class="NavItem${Here.Kind === Kind ? " On" : ""}" data-kind="${Kind}">${Icon(IconName)}${Label}</button>`).join("");
+	$("Nav").querySelectorAll("button").forEach(Button => Button.onclick = () => Go({ Kind: Button.dataset.kind }));
+	const Rows = [`<button class="ListItem${Here.Kind === "Liked" ? " On" : ""}" data-kind="Liked"><span class="Tile Liked">${Icon("Heart", 20)}</span><span class="Words"><div class="Name">Liked Songs</div><div class="Sub">Playlist · ${Count(Lib.Liked.length, "song")}</div></span></button>`];
+	for (const List of Lib.Playlists) {
+		const First = List.Songs.map(Id => Lib.ById.get(Id)).find(Song => Song && Song.Art);
+		const Tile = First ? `<img src="${ArtUrl(First.Id)}" style="width:100%;height:100%;object-fit:cover">` : Icon("Songs", 20);
+		Rows.push(`<button class="ListItem${Here.Kind === "Playlist" && Here.Id === List.Id ? " On" : ""}" data-kind="Playlist" data-id="${List.Id}"><span class="Tile">${Tile}</span><span class="Words"><div class="Name">${Esc(List.Name)}</div><div class="Sub">Playlist · ${Count(List.Songs.length, "song")}</div></span></button>`);
+	}
+	$("Lists").innerHTML = Rows.join("");
+	$("Lists").querySelectorAll("button").forEach(Button => {
+		Button.onclick = () => Go(Button.dataset.id ? { Kind: "Playlist", Id: Button.dataset.id } : { Kind: "Liked" });
+		if (Button.dataset.id) Button.oncontextmenu = Event => PlaylistMenu(Event, Button.dataset.id);
+	});
+}
+
+// --> Drawing the current page <--
+let TableState = null;
+function Render(Refresh = false) {
+	BuildSide();
+	$("SettingsButton").classList.toggle("On", Here.Kind === "Settings" || Here.Kind === "Hidden");
+	$("Back").disabled = !Past.length;
+	$("Forward").disabled = !Ahead.length;
+	const View = $("View");
+	const Keep = Refresh ? View.scrollTop : 0;
+	TableState = null;
+	const Draw = { Home: DrawHome, Songs: DrawSongs, Albums: DrawAlbums, Artists: DrawArtists, Album: DrawAlbum, Artist: DrawArtist, Liked: DrawLiked, Playlist: DrawPlaylist, Search: DrawSearch, Settings: DrawSettings, Hidden: DrawHidden }[Here.Kind] || DrawHome;
+	View.innerHTML = "";
+	Draw(View);
+	View.scrollTop = Keep;
+	PaintTable();
+	TopShade();
+}
+
+function TopShade() {
+	$("Top").classList.toggle("Solid", $("View").scrollTop > 40);
+}
+$("View").addEventListener("scroll", () => {
+	TopShade();
+	PaintTable();
+});
+
+function Cover(Song, Big) {
+	return Song && Song.Art ? `background-image:url('${ArtUrl(Song.Id)}')` : "";
+}
+
+function CardHtml(Item, Kind) {
+	const Art = Item.Cover ? `<div class="Art${Kind === "Artist" ? " Circle" : ""}" style="${Cover(Item.Cover)}"></div>` : `<div class="Art${Kind === "Artist" ? " Circle" : ""}">${Icon(Kind === "Artist" ? "Artist" : "Album")}</div>`;
+	const Sub = Kind === "Artist" ? "Artist" : Esc(Item.Artist);
+	return `<button class="Card" data-kind="${Kind}" data-key="${Esc(Item.Key)}">${Art}<div class="Name">${Esc(Item.Name)}</div><div class="Sub">${Sub}</div><span class="Hover">${Icon("Play")}</span></button>`;
+}
+
+function WireCards(Root, Albums, Artists) {
+	Root.querySelectorAll(".Card").forEach(Card => {
+		const Pick = (Card.dataset.kind === "Artist" ? Artists : Albums).find(Item => Item.Key === Card.dataset.key);
+		if (!Pick) return;
+		Card.onclick = Event => {
+			if (Event.target.closest(".Hover")) {
+				PlayList(Pick.Songs, 0);
+				return;
+			}
+			Go({ Kind: Card.dataset.kind, Key: Pick.Key });
+		};
+	});
+}
+
+function DrawHome(View) {
+	const Hour = new Date().getHours();
+	const Hello = Hour < 12 ? "Good morning" : Hour < 18 ? "Good afternoon" : "Good evening";
+	const AlbumList = Albums();
+	const Recent = [...AlbumList].sort((A, B) => B.Added - A.Added).slice(0, 12);
+	const Quick = [`<button class="QuickItem" data-go="Liked"><span class="Tile" style="background:linear-gradient(135deg,#4a2bd6,#8fd3ff)">${Icon("Heart")}</span>Liked Songs</button>`];
+	for (const List of Lib.Playlists.slice(0, 5)) {
+		const First = List.Songs.map(Id => Lib.ById.get(Id)).find(Song => Song && Song.Art);
+		Quick.push(`<button class="QuickItem" data-list="${List.Id}"><span class="Tile" style="${Cover(First)}">${First ? "" : Icon("Songs")}</span>${Esc(List.Name)}</button>`);
+	}
+	if (!Lib.Songs.length) {
+		View.innerHTML = `<div class="Page"><h1 style="font-size:32px">${Hello}</h1><div class="Empty"><b>No songs yet</b>Starfetch Music plays the songs in your Music folder and Starfetch's download folder. Add more folders in Settings, or pair your phone to bring its songs over.<br><br><button class="Pill Primary" id="OpenSettings">Open Settings</button></div></div>`;
+		$("OpenSettings").onclick = () => Go({ Kind: "Settings" });
+		return;
+	}
+	View.innerHTML = `<div class="Page" style="background:linear-gradient(180deg,#2a2550 0,var(--Surface) 320px)">
+		<h1 style="font-size:32px;margin:8px 0 20px">${Hello}</h1>
+		<div class="Quick">${Quick.join("")}</div>
+		<div style="display:flex;gap:10px;margin-top:22px"><button class="Pill Primary" id="ShuffleAll">${Icon("Shuffle", 16).replace("<svg", "<svg style='display:inline;vertical-align:-3px;margin-right:6px'")}Shuffle all ${Count(Lib.Songs.length, "song")}</button></div>
+		<h2>Recently added</h2><div class="Grid">${Recent.map(Item => CardHtml(Item, "Album")).join("")}</div>
+	</div>`;
+	View.querySelectorAll("[data-go]").forEach(Button => Button.onclick = () => Go({ Kind: Button.dataset.go }));
+	View.querySelectorAll("[data-list]").forEach(Button => Button.onclick = () => Go({ Kind: "Playlist", Id: Button.dataset.list }));
+	$("ShuffleAll").onclick = () => ShuffleAll(Lib.Songs);
+	WireCards(View, AlbumList, []);
+}
+
+function Hero(View, Options) {
+	const Box = document.createElement("div");
+	const Cover = Options.Song ? `<div class="Cover" style="${Cover2(Options.Song)}">${Options.Song.Art ? "" : Icon(Options.Icon || "Songs")}</div>` : `<div class="Cover${Options.Liked ? " Liked" : ""}">${Icon(Options.Icon || "Songs")}</div>`;
+	Box.innerHTML = `<div class="Hero" style="--Tint:${Options.Tint || "#3a3f55"}">${Cover}<div><div class="Kind">${Options.Kind}</div><h1>${Esc(Options.Title)}</h1><div class="Meta">${Options.Meta}</div></div></div>
+		<div class="Actions"><button class="BigPlay" data-act="play" title="Play">${Icon("Play")}</button><button class="Ghost${Order.Shuffle ? " On" : ""}" data-act="shuffle" title="Shuffle">${Icon("Shuffle")}</button>${Options.Extra || ""}</div>`;
+	View.appendChild(Box);
+	Box.querySelector("[data-act=play]").onclick = () => Options.Songs.length && (Order.Shuffle ? ShuffleAll(Options.Songs) : PlayList(Options.Songs, 0));
+	Box.querySelector("[data-act=shuffle]").onclick = () => Options.Songs.length && ShuffleAll(Options.Songs);
+	return Box;
+}
+function Cover2(Song) {
+	return Song && Song.Art ? `background-image:url('${ArtUrl(Song.Id)}')` : "";
+}
+
+function Meta(Songs) {
+	return `${Count(Songs.length, "song")}, ${LongTime(Songs.reduce((Sum, Song) => Sum + Song.Duration, 0))}`;
+}
+
+// --> Song tables, drawn a screenful at a time so huge libraries stay quick <--
+function Table(View, Songs, Options = {}) {
+	const Box = document.createElement("div");
+	Box.className = "Table" + (Options.NoAlbum ? " NoAlbum" : "");
+	const Sortable = Options.Sort;
+	const Head = (Label, Key, Extra = "") => Sortable ? `<span class="Sort" data-sort="${Key}" ${Extra}>${Label}${SortBy.Key === Key ? (SortBy.Up ? " ▲" : " ▼") : ""}</span>` : `<span ${Extra}>${Label}</span>`;
+	Box.innerHTML = `<div class="Head"><span style="text-align:right">#</span>${Head("Title", "Title")}${Options.NoAlbum ? "" : Head("Album", "Album", 'class="AlbumCell"')}${Head("Date added", "Added")}<span></span>${Head(Icon("Clock", 16), "Duration", 'style="justify-self:end"')}</div><div class="Body" style="position:relative"></div>`;
+	View.appendChild(Box);
+	if (Sortable) Box.querySelectorAll("[data-sort]").forEach(Item => Item.onclick = () => {
+		SortBy = { Key: Item.dataset.sort, Up: SortBy.Key === Item.dataset.sort ? !SortBy.Up : Item.dataset.sort !== "Added" };
+		Render(true);
+	});
+	if (!Songs.length) {
+		Box.querySelector(".Body").innerHTML = `<div class="Empty">${Options.Empty || "Nothing here yet."}</div>`;
+		return;
+	}
+	const Body = Box.querySelector(".Body");
+	Body.style.height = `${Songs.length * 56}px`;
+	TableState = { Body, Songs, Options, Drawn: new Map() };
+}
+
+function PaintTable() {
+	if (!TableState) return;
+	const { Body, Songs, Options, Drawn } = TableState;
+	const View = $("View");
+	const Top = Body.getBoundingClientRect().top - View.getBoundingClientRect().top;
+	const First = Math.max(0, Math.floor(-Top / 56) - 6);
+	const Last = Math.min(Songs.length, Math.ceil((View.clientHeight - Top) / 56) + 6);
+	for (const [Index, Row] of Drawn) {
+		if (Index < First || Index >= Last) {
+			Row.remove();
+			Drawn.delete(Index);
+		}
+	}
+	for (let Index = First; Index < Last; Index++) {
+		if (Drawn.has(Index)) continue;
+		const Row = SongRow(Songs[Index], Index, Songs, Options);
+		Row.style.top = `${Index * 56}px`;
+		Body.appendChild(Row);
+		Drawn.set(Index, Row);
+	}
+	MarkPlaying();
+}
+
+function SongRow(Song, Index, Songs, Options) {
+	const Row = document.createElement("div");
+	Row.className = "Row";
+	Row.dataset.id = Song.Id;
+	const Thumb = Song.Art ? `<img loading="lazy" src="${ArtUrl(Song.Id)}" onerror="this.remove()">` : Icon("Songs", 18);
+	const Number = Options.Tracks && Song.Track ? Song.Track : Index + 1;
+	const Added = Song.Added ? new Date(Song.Added * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+	Row.innerHTML = `<div class="Num"><span>${Number}</span><div class="PlayIcon">${Icon("Play", 16)}</div></div>
+		<div class="Song">${Options.NoThumbs ? "" : `<div class="Thumb">${Thumb}</div>`}<div style="min-width:0"><div class="Title">${Esc(Song.Title)}</div><div class="Artist"><span class="Link" data-artist>${Esc(Song.Artist)}</span></div></div></div>
+		${Options.NoAlbum ? "" : `<div class="AlbumCell"><span class="Link" data-album>${Esc(Song.Album)}</span></div>`}
+		<div class="AlbumCell" style="display:block">${Added}</div>
+		<button class="Heart${Lib.LikedSet.has(Song.Id) ? " On" : ""}" title="Like">${Icon(Lib.LikedSet.has(Song.Id) ? "Heart" : "HeartLine", 18)}</button>
+		<div class="Len">${Time(Song.Duration)}</div>`;
+	Row.ondblclick = () => PlayList(Songs, Index);
+	Row.querySelector(".PlayIcon").onclick = () => PlayList(Songs, Index);
+	Row.onclick = Event => {
+		document.querySelectorAll(".Row.Sel").forEach(Other => Other.classList.remove("Sel"));
+		Row.classList.add("Sel");
+	};
+	Row.querySelector(".Heart").onclick = Event => {
+		Event.stopPropagation();
+		Like(Song.Id, !Lib.LikedSet.has(Song.Id));
+	};
+	Row.querySelector("[data-artist]").onclick = Event => {
+		Event.stopPropagation();
+		Go({ Kind: "Artist", Key: Song.Artist.toLowerCase() });
+	};
+	const AlbumLink = Row.querySelector("[data-album]");
+	if (AlbumLink) AlbumLink.onclick = Event => {
+		Event.stopPropagation();
+		Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() });
+	};
+	Row.oncontextmenu = Event => SongMenu(Event, Song, Options);
+	return Row;
+}
+
+let SortBy = { Key: "Added", Up: false };
+function Sorted(Songs) {
+	const Key = SortBy.Key;
+	const Copy = [...Songs];
+	Copy.sort((A, B) => {
+		const X = A[Key], Y = B[Key];
+		const Diff = typeof X === "string" ? X.localeCompare(Y, undefined, { sensitivity: "base" }) : X - Y;
+		return SortBy.Up ? Diff : -Diff;
+	});
+	return Copy;
+}
+
+function DrawSongs(View) {
+	const Songs = Sorted(Lib.Songs);
+	Hero(View, { Kind: "Library", Title: "Songs", Meta: Meta(Songs), Songs, Tint: "#2b4a6b", Icon: "Songs" });
+	Table(View, Songs, { Sort: true, Empty: "No songs found yet. Check your music folders in Settings." });
+}
+
+function DrawLiked(View) {
+	const Songs = Lib.Liked.map(Id => Lib.ById.get(Id)).filter(Boolean).reverse();
+	Hero(View, { Kind: "Playlist", Title: "Liked Songs", Meta: Meta(Songs), Songs, Tint: "#4a2bd6", Liked: true, Icon: "Heart" });
+	Table(View, Songs, { Empty: "Songs you like show up here. Tap the heart next to any song." });
+}
+
+function DrawPlaylist(View) {
+	const List = Lib.Playlists.find(Item => Item.Id === Here.Id);
+	if (!List) {
+		Go({ Kind: "Home" }, false);
+		return;
+	}
+	const Songs = List.Songs.map(Id => Lib.ById.get(Id)).filter(Boolean);
+	const Box = Hero(View, { Kind: "Playlist", Title: List.Name, Meta: Meta(Songs), Songs, Song: Songs.find(Song => Song.Art), Tint: "#3d4f7a", Extra: `<button class="Ghost" data-act="more" title="More">${Icon("More")}</button>` });
+	Box.querySelector("[data-act=more]").onclick = Event => PlaylistMenu(Event, List.Id);
+	Table(View, Songs, { List: List.Id, Empty: "This playlist is empty. Right-click a song and choose Add to playlist." });
+}
+
+function DrawAlbums(View) {
+	const List = Albums();
+	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Albums</h1>${List.length ? `<div class="Grid">${List.map(Item => CardHtml(Item, "Album")).join("")}</div>` : `<div class="Empty">No albums yet.</div>`}</div>`;
+	WireCards(View, List, []);
+}
+
+function DrawArtists(View) {
+	const List = Artists();
+	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Artists</h1>${List.length ? `<div class="Grid">${List.map(Item => CardHtml(Item, "Artist")).join("")}</div>` : `<div class="Empty">No artists yet.</div>`}</div>`;
+	WireCards(View, [], List);
+}
+
+function DrawAlbum(View) {
+	const Item = Albums().find(Album => Album.Key === Here.Key);
+	if (!Item) {
+		Go({ Kind: "Albums" }, false);
+		return;
+	}
+	const Year = "";
+	Hero(View, { Kind: "Album", Title: Item.Name, Meta: `<b>${Esc(Item.Artist)}</b> · ${Meta(Item.Songs)}${Year}`, Songs: Item.Songs, Song: Item.Cover, Tint: "#4b3f6b", Icon: "Album" });
+	Table(View, Item.Songs, { NoAlbum: true, NoThumbs: true, Tracks: true });
+}
+
+function DrawArtist(View) {
+	const Item = Artists().find(Artist => Artist.Key === Here.Key);
+	if (!Item) {
+		Go({ Kind: "Artists" }, false);
+		return;
+	}
+	const Songs = [...Item.Songs].sort((A, B) => A.Album.localeCompare(B.Album) || (A.Track || 999) - (B.Track || 999));
+	Hero(View, { Kind: "Artist", Title: Item.Name, Meta: Meta(Songs), Songs, Song: Item.Cover, Tint: "#5a3b4f", Icon: "Artist" });
+	const Their = Albums().filter(Album => Album.Songs.some(Song => Song.Artist.toLowerCase() === Item.Key));
+	Table(View, Songs, {});
+	if (Their.length) {
+		const More = document.createElement("div");
+		More.className = "Page";
+		More.style.paddingTop = "0";
+		More.innerHTML = `<h2>Albums</h2><div class="Grid">${Their.map(Album => CardHtml(Album, "Album")).join("")}</div>`;
+		View.appendChild(More);
+		WireCards(More, Their, []);
+	}
+}
+
+function DrawSearch(View) {
+	const Words = Here.Query.toLowerCase().split(/\s+/).filter(Boolean);
+	const Match = Text => Words.every(Word => Text.toLowerCase().includes(Word));
+	const Songs = Lib.Songs.filter(Song => Match(`${Song.Title} ${Song.Artist} ${Song.Album}`));
+	const AlbumHits = Albums().filter(Item => Match(`${Item.Name} ${Item.Artist}`)).slice(0, 12);
+	const ArtistHits = Artists().filter(Item => Match(Item.Name)).slice(0, 12);
+	if (!Songs.length && !AlbumHits.length && !ArtistHits.length) {
+		View.innerHTML = `<div class="Page"><div class="Empty"><b>No results for "${Esc(Here.Query)}"</b>Check the spelling, or try fewer words.</div></div>`;
+		return;
+	}
+	const Head = document.createElement("div");
+	Head.className = "Page";
+	Head.style.paddingBottom = "0";
+	Head.innerHTML = `<h2 style="margin-top:0">Songs</h2>`;
+	View.appendChild(Head);
+	Table(View, Songs, { Empty: "No songs match." });
+	const More = document.createElement("div");
+	More.className = "Page";
+	More.style.paddingTop = "0";
+	More.innerHTML = (ArtistHits.length ? `<h2>Artists</h2><div class="Grid">${ArtistHits.map(Item => CardHtml(Item, "Artist")).join("")}</div>` : "") + (AlbumHits.length ? `<h2>Albums</h2><div class="Grid">${AlbumHits.map(Item => CardHtml(Item, "Album")).join("")}</div>` : "");
+	View.appendChild(More);
+	WireCards(More, AlbumHits, ArtistHits);
+}
+
+let SearchTimer = 0;
+$("SearchBox").addEventListener("input", () => {
+	clearTimeout(SearchTimer);
+	SearchTimer = setTimeout(() => {
+		const Query = $("SearchBox").value.trim();
+		if (!Query) {
+			if (Here.Kind === "Search") Go(Past.length ? Past[Past.length - 1] : { Kind: "Home" });
+			return;
+		}
+		if (Here.Kind === "Search") {
+			Here.Query = Query;
+			Render();
+		} else {
+			Go({ Kind: "Search", Query });
+		}
+		$("SearchBox").focus();
+	}, 180);
+});
+
+// --> Likes, playlists, edits <--
+async function Like(Id, On) {
+	if (On) {
+		Lib.LikedSet.add(Id);
+		Lib.Liked.push(Id);
+	} else {
+		Lib.LikedSet.delete(Id);
+		Lib.Liked = Lib.Liked.filter(Other => Other !== Id);
+	}
+	document.querySelectorAll(`.Row[data-id="${Id}"] .Heart`).forEach(Heart => {
+		Heart.classList.toggle("On", On);
+		Heart.innerHTML = Icon(On ? "Heart" : "HeartLine", 18);
+	});
+	RenderNow();
+	BuildSide();
+	await Api("/api/like", { Id, On });
+	if (Here.Kind === "Liked") Render(true);
+}
+
+async function NewPlaylist(Songs = []) {
+	const Name = await Ask("New playlist", "Name", `My Playlist #${Lib.Playlists.length + 1}`);
+	if (!Name) return;
+	const Made = await Api("/api/playlist/create", { Name, Songs });
+	await LoadLibrary();
+	Go({ Kind: "Playlist", Id: Made.Id });
+	Toast(Songs.length ? `Added to ${Name}` : `Made ${Name}`);
+}
+
+async function AddTo(ListId, Ids) {
+	await Api("/api/playlist/change", { Id: ListId, Add: Ids });
+	const List = Lib.Playlists.find(Item => Item.Id === ListId);
+	Toast(`Added to ${List ? List.Name : "playlist"}`);
+	await LoadLibrary();
+}
+
+function Ask(Title, Label, Value) {
+	return new Promise(Done => {
+		const Shade = document.createElement("div");
+		Shade.className = "Shade";
+		Shade.innerHTML = `<div class="Dialog"><h3>${Esc(Title)}</h3><label>${Esc(Label)}</label><input type="text" value="${Esc(Value)}"><div class="Buttons"><button class="Pill" data-no>Cancel</button><button class="Pill Primary" data-yes>Save</button></div></div>`;
+		document.body.appendChild(Shade);
+		const Box = Shade.querySelector("input");
+		Box.focus();
+		Box.select();
+		const Close = Answer => {
+			Shade.remove();
+			Done(Answer);
+		};
+		Shade.querySelector("[data-no]").onclick = () => Close(null);
+		Shade.querySelector("[data-yes]").onclick = () => Close(Box.value.trim() || null);
+		Box.onkeydown = Event => {
+			if (Event.key === "Enter") Close(Box.value.trim() || null);
+			if (Event.key === "Escape") Close(null);
+		};
+		Shade.onclick = Event => Event.target === Shade && Close(null);
+	});
+}
+
+function EditSong(Song) {
+	const Shade = document.createElement("div");
+	Shade.className = "Shade";
+	Shade.innerHTML = `<div class="Dialog"><h3>Edit details</h3><div class="EditRow">
+		<div class="EditCover" style="${Cover2(Song)}">${Song.Art ? "" : Icon("Songs", 48)}<span>Choose a picture</span></div>
+		<div style="flex:1"><label>Title</label><input type="text" data-f="Title" value="${Esc(Song.Title)}"><label>Artist</label><input type="text" data-f="Artist" value="${Esc(Song.Artist)}"><label>Album</label><input type="text" data-f="Album" value="${Esc(Song.Album)}"></div></div>
+		<p style="color:var(--Muted);font-size:12.5px;margin:14px 0 0">Changes stay in Starfetch (the file isn't touched) and sync to your phone.</p>
+		<div class="Buttons">${Song.Edited ? `<button class="Pill" data-reset style="margin-right:auto">Use the file's details</button>` : ""}<button class="Pill" data-no>Cancel</button><button class="Pill Primary" data-yes>Save</button></div>
+		<input type="file" accept="image/*" hidden></div>`;
+	document.body.appendChild(Shade);
+	const Picker = Shade.querySelector("input[type=file]");
+	let Picture = null;
+	Shade.querySelector(".EditCover").onclick = () => Picker.click();
+	Picker.onchange = () => {
+		Picture = Picker.files[0];
+		if (Picture) {
+			const Tile = Shade.querySelector(".EditCover");
+			Tile.style.backgroundImage = `url('${URL.createObjectURL(Picture)}')`;
+			Tile.querySelector("svg")?.remove();
+		}
+	};
+	const Close = () => Shade.remove();
+	Shade.querySelector("[data-no]").onclick = Close;
+	Shade.onclick = Event => Event.target === Shade && Close();
+	const Reset = Shade.querySelector("[data-reset]");
+	if (Reset) Reset.onclick = async () => {
+		await Api("/api/edit", { Id: Song.Id, Reset: true });
+		Close();
+		await LoadLibrary();
+	};
+	Shade.querySelector("[data-yes]").onclick = async () => {
+		const Fields = {};
+		Shade.querySelectorAll("[data-f]").forEach(Box => Fields[Box.dataset.f] = Box.value);
+		await Api("/api/edit", { Id: Song.Id, ...Fields });
+		if (Picture) await fetch(`/api/cover?id=${Song.Id}`, { method: "POST", headers: { "X-Token": Token }, body: await Picture.arrayBuffer() });
+		Close();
+		await LoadLibrary();
+		Toast("Saved");
+	};
+}
+
+// --> Right-click menus <--
+function ShowMenu(Event, Items) {
+	Event.preventDefault();
+	Event.stopPropagation();
+	document.querySelectorAll(".Menu").forEach(Menu => Menu.remove());
+	const Menu = document.createElement("div");
+	Menu.className = "Menu";
+	for (const Item of Items) {
+		if (Item === "-") {
+			Menu.appendChild(document.createElement("hr"));
+			continue;
+		}
+		const Button = document.createElement("button");
+		Button.innerHTML = `<span>${Esc(Item.Label)}</span>${Item.More ? "›" : ""}`;
+		if (Item.Danger) Button.className = "Danger";
+		Button.onclick = Click => {
+			if (Item.More) {
+				const Box = Button.getBoundingClientRect();
+				ShowMenu({ preventDefault() {}, stopPropagation() {}, clientX: Box.right, clientY: Box.top }, Item.More);
+				Click.stopPropagation();
+				return;
+			}
+			Menu.remove();
+			Item.Run();
+		};
+		Menu.appendChild(Button);
+	}
+	document.body.appendChild(Menu);
+	const Width = Menu.offsetWidth, Height = Menu.offsetHeight;
+	Menu.style.left = `${Math.min(Event.clientX, innerWidth - Width - 8)}px`;
+	Menu.style.top = `${Math.min(Event.clientY, innerHeight - Height - 8)}px`;
+}
+document.addEventListener("click", Event => {
+	if (!Event.target.closest(".Menu")) document.querySelectorAll(".Menu").forEach(Menu => Menu.remove());
+});
+document.addEventListener("contextmenu", Event => {
+	if (!Event.target.closest("input")) Event.preventDefault();
+});
+
+function SongMenu(Event, Song, Options = {}) {
+	const Liked = Lib.LikedSet.has(Song.Id);
+	const Lists = [{ Label: "New playlist", Run: () => NewPlaylist([Song.Id]) }, ...(Lib.Playlists.length ? ["-"] : []), ...Lib.Playlists.map(List => ({ Label: List.Name, Run: () => AddTo(List.Id, [Song.Id]) }))];
+	const Items = [
+		{ Label: "Play", Run: () => PlayList([Song], 0) },
+		{ Label: "Play next", Run: () => PlayNext(Song) },
+		{ Label: "Add to queue", Run: () => AddToQueue(Song) },
+		"-",
+		{ Label: "Add to playlist", More: Lists },
+		{ Label: Liked ? "Remove from Liked Songs" : "Save to Liked Songs", Run: () => Like(Song.Id, !Liked) },
+		"-",
+		{ Label: "Go to album", Run: () => Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() }) },
+		{ Label: "Go to artist", Run: () => Go({ Kind: "Artist", Key: Song.Artist.toLowerCase() }) },
+		{ Label: "Edit details", Run: () => EditSong(Song) },
+		{ Label: "Show in folder", Run: () => Api("/api/reveal", { Id: Song.Id }) },
+		"-",
+	];
+	if (Options.List) {
+		const List = Lib.Playlists.find(Item => Item.Id === Options.List);
+		const At = List ? List.Songs.indexOf(Song.Id) : -1;
+		if (At > 0) Items.push({ Label: "Move up", Run: () => MoveInList(Options.List, Song.Id, -1) });
+		if (List && At < List.Songs.length - 1) Items.push({ Label: "Move down", Run: () => MoveInList(Options.List, Song.Id, 1) });
+		Items.push({ Label: "Remove from this playlist", Danger: true, Run: async () => { await Api("/api/playlist/change", { Id: Options.List, Remove: [Song.Id] }); await LoadLibrary(); } });
+	}
+	Items.push({ Label: "Remove from library", Danger: true, Run: async () => {
+		await Api("/api/hide", { Ids: [Song.Id], On: true });
+		Toast(`Removed ${Song.Title}. Bring it back from Settings.`);
+		await LoadLibrary();
+	} });
+	ShowMenu(Event, Items);
+}
+
+async function MoveInList(ListId, Id, Step) {
+	const List = Lib.Playlists.find(Item => Item.Id === ListId);
+	const Order = [...List.Songs];
+	const At = Order.indexOf(Id);
+	Order.splice(At, 1);
+	Order.splice(At + Step, 0, Id);
+	await Api("/api/playlist/change", { Id: ListId, Order });
+	await LoadLibrary();
+}
+
+function PlaylistMenu(Event, ListId) {
+	const List = Lib.Playlists.find(Item => Item.Id === ListId);
+	if (!List) return;
+	const Songs = List.Songs.map(Id => Lib.ById.get(Id)).filter(Boolean);
+	ShowMenu(Event, [
+		{ Label: "Play", Run: () => Songs.length && PlayList(Songs, 0) },
+		{ Label: "Add to queue", Run: () => Songs.forEach(AddToQueue) },
+		"-",
+		{ Label: "Rename", Run: async () => {
+			const Name = await Ask("Rename playlist", "Name", List.Name);
+			if (Name) {
+				await Api("/api/playlist/change", { Id: ListId, Name });
+				await LoadLibrary();
+			}
+		} },
+		{ Label: "Delete", Danger: true, Run: async () => {
+			if (!confirm(`Delete "${List.Name}"? The songs stay in your library.`)) return;
+			await Api("/api/playlist/change", { Id: ListId, Delete: true });
+			if (Here.Kind === "Playlist" && Here.Id === ListId) Go({ Kind: "Home" }, false);
+			await LoadLibrary();
+		} },
+	]);
+}
+$("NewList").innerHTML = Icon("Plus", 20);
+$("NewList").onclick = () => NewPlaylist();
+
+// --> Settings <--
+async function DrawSettings(View) {
+	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Settings</h1><div id="SettingsBody" class="Empty">Loading…</div></div>`;
+	const Info = await Api("/api/settings");
+	if (Here.Kind !== "Settings") return;
+	const Devices = Info.Devices.map(Device => `<div class="FolderRow">${Icon("Phone", 20)}<div class="Path"><b>${Esc(Device.Name)}</b><div style="color:var(--Muted);font-size:12.5px">${Device.LastSync ? "Last synced " + new Date(Device.LastSync * 1000).toLocaleString() : "Paired, not synced yet"}</div></div><button class="Pill Danger" data-unpair="${Device.Id}">Unpair</button></div>`).join("");
+	const Pairing = Info.Code ? `<div class="Code">${Info.Code.slice(0, 3)} ${Info.Code.slice(3)}</div><ol class="Steps"><li>On your phone, open <b>Starfetch Music → Settings → Sync with your PC</b>.</li><li>Tap <b>Pair with PC</b>, pick <b>${Esc(Info.PcName)}</b> and type this code.</li><li>The code works once, for the next ${Math.ceil(Info.CodeLeft / 60)} minutes.</li></ol>` : `<button class="Pill Primary" id="Pair">Pair a phone</button>`;
+	$("SettingsBody").className = "";
+	$("SettingsBody").innerHTML = `
+		<div id="UpdateBanner"></div>
+		<div class="Section"><h3>Sync with your phone</h3><p>Songs, liked songs, playlists, edited details and removed songs stay the same on this PC and Starfetch Music on your phone. Sync runs over your own Wi-Fi whenever both are open and on the same network, nothing goes online. Songs from your phone are saved in <b>${Esc(Info.SyncFolder)}</b>.</p>
+			${Info.SyncProblem ? `<p style="color:var(--Danger)">${Esc(Info.SyncProblem)}</p>` : ""}
+			${Info.SyncNote ? `<p style="color:var(--Accent)">${Esc(Info.SyncNote)}…</p>` : ""}
+			${Devices}
+			<div style="margin-top:14px">${Pairing}</div>
+			${Info.Addresses.length ? `<p style="margin-top:14px;font-size:12.5px">If your phone can't find this PC, type its address: <b>${Info.Addresses.map(Esc).join("</b> or <b>")}</b></p>` : ""}
+			<p style="margin-top:6px;font-size:12.5px">If Windows asks whether Starfetch may use the network, allow it on <b>Private networks</b>, or your phone won't find this PC.</p>
+			<div class="Field" style="margin-top:6px"><span style="color:var(--Muted);font-size:13px">This PC's name</span><input id="PcName" value="${Esc(Info.PcName)}"><button class="Pill" id="SaveName">Save</button></div>
+		</div>
+		<div class="Section"><h3>Music folders</h3><p>Starfetch Music shows the songs in these folders and everything inside them.</p>
+			${Info.Folders.map((Folder, Index) => `<div class="FolderRow"><div class="Path">${Esc(Folder)}</div><button class="Pill" data-remove="${Index}">Remove</button></div>`).join("") || `<p>No folders yet.</p>`}
+			<div style="display:flex;gap:10px;margin-top:12px"><button class="Pill Primary" id="AddFolder">Add a folder</button><button class="Pill" id="Rescan">Look for new songs</button></div>
+			${Info.Ffmpeg ? "" : `<p style="color:var(--Danger)">ffmpeg wasn't found, so songs can't be read. Open Starfetch once and let it set up ffmpeg.</p>`}
+		</div>
+		<div class="Section"><h3>Removed songs</h3><p>${Lib.HiddenCount ? `${Count(Lib.HiddenCount, "song")} kept out of your library. Removing a song on your phone or here removes it on both.` : "Nothing removed. Songs you remove stay out of your library (and your phone's), but the files stay where they are."}</p>${Lib.HiddenCount ? `<button class="Pill" id="ShowHidden">See removed songs</button>` : ""}</div>
+		<div class="Section"><h3>About</h3><p>Starfetch Music ${Esc(Info.Version)}, part of Starfetch. Updates arrive with Starfetch.</p><div style="display:flex;gap:10px"><button class="Pill" id="CheckUpdate">Check for updates</button><button class="Pill" id="OpenStarfetch">Open Starfetch</button></div></div>`;
+	const Pair = $("Pair");
+	if (Pair) Pair.onclick = async () => {
+		await Api("/api/pair", {});
+		Render(true);
+	};
+	View.querySelectorAll("[data-unpair]").forEach(Button => Button.onclick = async () => {
+		await Api("/api/unpair", { Id: Button.dataset.unpair });
+		Render(true);
+	});
+	$("SaveName").onclick = async () => {
+		await Api("/api/rename-pc", { Name: $("PcName").value });
+		Toast("Saved");
+	};
+	View.querySelectorAll("[data-remove]").forEach(Button => Button.onclick = async () => {
+		const Folders = Info.Folders.filter((_, Index) => Index !== Number(Button.dataset.remove));
+		await Api("/api/folders", { Folders });
+		Render(true);
+	});
+	$("AddFolder").onclick = async () => {
+		const Picked = await Api("/api/pickfolder", {});
+		if (!Picked.Folder) return;
+		await Api("/api/folders", { Folders: [...Info.Folders, Picked.Folder] });
+		Toast("Looking for songs in that folder…");
+		Render(true);
+	};
+	$("Rescan").onclick = async () => {
+		await Api("/api/rescan", {});
+		Toast("Looking for new songs…");
+	};
+	const Hidden = $("ShowHidden");
+	if (Hidden) Hidden.onclick = () => Go({ Kind: "Hidden" });
+	$("OpenStarfetch").onclick = () => Api("/api/open-starfetch", {});
+	$("CheckUpdate").onclick = async () => {
+		$("CheckUpdate").textContent = "Checking…";
+		const Answer = await Api("/api/latest");
+		$("CheckUpdate").textContent = "Check for updates";
+		if (Answer.Error) Toast(`Couldn't check: ${Answer.Error}`, true);
+		else if (Answer.Newer) $("UpdateBanner").innerHTML = `<div class="Banner">Starfetch ${Esc(Answer.Latest)} is out. Open Starfetch to install it, then reopen Starfetch Music.<button class="Pill Primary" onclick="Api('/api/open-starfetch',{})">Open Starfetch</button></div>`;
+		else Toast(`You're on the newest version (${Answer.Version}).`);
+	};
+	if (Info.Code) setTimeout(() => Here.Kind === "Settings" && Render(true), 4000);
+}
+
+async function DrawHidden(View) {
+	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Removed songs</h1><p style="color:var(--Muted)">These stay out of your library on this PC and your phone. The files are still where they were.</p><div id="HiddenBody" class="Empty">Loading…</div></div>`;
+	const { Songs } = await Api("/api/hidden");
+	if (Here.Kind !== "Hidden") return;
+	$("HiddenBody").className = "";
+	$("HiddenBody").innerHTML = Songs.length ? `<button class="Pill Primary" id="BackAll" style="margin-bottom:14px">Bring all back</button>` + Songs.map(Song => `<div class="FolderRow"><div class="Path"><b>${Esc(Song.Title)}</b><div style="color:var(--Muted)">${Esc(Song.Artist)}</div></div><button class="Pill" data-back="${Song.Id}">Bring back</button></div>`).join("") : `<div class="Empty">Nothing removed.</div>`;
+	View.querySelectorAll("[data-back]").forEach(Button => Button.onclick = async () => {
+		await Api("/api/hide", { Ids: [Button.dataset.back], On: false });
+		await LoadLibrary();
+	});
+	const All = $("BackAll");
+	if (All) All.onclick = async () => {
+		await Api("/api/hide", { Ids: Songs.map(Song => Song.Id), On: false });
+		await LoadLibrary();
+	};
+}
+
+// --> Playing <--
+const Order = { Queue: [], Index: -1, Shuffle: false, Repeat: "Off", Heading: 1, Source: [] };
+let Failures = 0;
+
+function Current() {
+	return Lib.ById.get(Order.Queue[Order.Index]);
+}
+
+function PlayList(Songs, Start, Shuffle = Order.Shuffle) {
+	Order.Source = Songs.map(Song => Song.Id);
+	Order.Queue = [...Order.Source];
+	Order.Index = Math.max(0, Start);
+	if (Shuffle) {
+		// --> Note: the chosen song plays first, the rest come in a random order
+		const First = Order.Queue[Order.Index];
+		const Rest = Order.Queue.filter((_, Index) => Index !== Order.Index);
+		Mix(Rest);
+		Order.Queue = [First, ...Rest];
+		Order.Index = 0;
+	}
+	Order.Heading = 1;
+	Failures = 0;
+	Load(true);
+}
+
+function ShuffleAll(Songs) {
+	Order.Shuffle = true;
+	PlayList(Songs, Math.floor(Math.random() * Songs.length), true);
+}
+
+function Mix(List) {
+	for (let Index = List.length - 1; Index > 0; Index--) {
+		const Other = Math.floor(Math.random() * (Index + 1));
+		[List[Index], List[Other]] = [List[Other], List[Index]];
+	}
+}
+
+function PlayNext(Song) {
+	if (Order.Index < 0) return PlayList([Song], 0);
+	Order.Queue.splice(Order.Index + 1, 0, Song.Id);
+	RenderQueue();
+	Toast(`${Song.Title} plays next`);
+}
+
+function AddToQueue(Song) {
+	if (Order.Index < 0) return PlayList([Song], 0);
+	Order.Queue.push(Song.Id);
+	RenderQueue();
+	Toast(`Added ${Song.Title} to the queue`);
+}
+
+function Load(Play, At = 0) {
+	const Song = Current();
+	if (!Song) {
+		Audio.removeAttribute("src");
+		RenderNow();
+		return;
+	}
+	Audio.src = AudioUrl(Song.Id);
+	Audio.currentTime = At;
+	if (Play) Audio.play().catch(() => {});
+	RenderNow();
+	RenderQueue();
+	MarkPlaying();
+	Remember();
+}
+
+function Step(Direction) {
+	if (!Order.Queue.length) return;
+	Order.Heading = Direction;
+	Failures = 0;
+	if (Direction > 0) {
+		if (Order.Index + 1 < Order.Queue.length) Order.Index++;
+		else if (Order.Repeat === "All") Order.Index = 0;
+		else {
+			Order.Index = 0;
+			Load(false);
+			return;
+		}
+	} else {
+		// --> Note: like the phone: Previous goes to the song before, and only restarts the first song
+		if (Order.Index === 0 && Order.Repeat !== "All") {
+			Audio.currentTime = 0;
+			return;
+		}
+		Order.Index = Order.Index > 0 ? Order.Index - 1 : Order.Queue.length - 1;
+	}
+	Load(!Audio.paused || Audio.ended);
+}
+
+Audio.addEventListener("ended", () => {
+	if (Order.Repeat === "One") {
+		Audio.currentTime = 0;
+		Audio.play();
+		return;
+	}
+	if (Order.Index + 1 >= Order.Queue.length && Order.Repeat !== "All") {
+		Order.Index = 0;
+		Load(false);
+		return;
+	}
+	Order.Heading = 1;
+	Order.Index = (Order.Index + 1) % Order.Queue.length;
+	Load(true);
+});
+
+Audio.addEventListener("error", () => {
+	// --> Note: a song that won't play is skipped in the direction you were going, but not forever
+	if (!Audio.getAttribute("src")) return;
+	Failures++;
+	const Target = Order.Index + Order.Heading;
+	if (Failures < Math.min(5, Order.Queue.length) && Target >= 0 && Target < Order.Queue.length) {
+		Toast(`Couldn't play ${Current()?.Title || "that song"}, skipping it`, true);
+		Order.Index = Target;
+		Load(true);
+	}
+});
+
+function SetShuffle(On) {
+	const Now = Order.Queue[Order.Index];
+	Order.Shuffle = On;
+	if (On) {
+		// --> Note: songs already played stay behind the current one, so Previous still goes back to them
+		const Heard = Order.Queue.slice(0, Math.max(0, Order.Index));
+		const Rest = Order.Queue.slice(Order.Index + 1);
+		Mix(Rest);
+		Order.Queue = Now ? [...Heard, Now, ...Rest] : Rest;
+		Order.Index = Now ? Heard.length : 0;
+	} else if (Order.Source.length) {
+		Order.Queue = [...Order.Source];
+		Order.Index = Math.max(0, Order.Queue.indexOf(Now));
+	}
+	RenderNow();
+	RenderQueue();
+	Remember();
+}
+
+// --> The player bar <--
+$("Prev").innerHTML = Icon("Prev", 20);
+$("Next").innerHTML = Icon("Next", 20);
+$("Shuffle").innerHTML = Icon("Shuffle", 20);
+$("QueueButton").innerHTML = Icon("Queue", 20);
+$("CloseQueue").innerHTML = Icon("Close", 20);
+$("Back").innerHTML = Icon("Back");
+$("Forward").innerHTML = Icon("Forward");
+$("SearchIcon").innerHTML = Icon("Search", 20);
+$("Prev").onclick = () => Step(-1);
+$("Next").onclick = () => Step(1);
+$("PlayPause").onclick = () => Toggle();
+$("Shuffle").onclick = () => SetShuffle(!Order.Shuffle);
+$("Repeat").onclick = () => {
+	Order.Repeat = { Off: "All", All: "One", One: "Off" }[Order.Repeat];
+	RenderNow();
+	Remember();
+};
+$("QueueButton").onclick = () => {
+	$("App").classList.toggle("ShowQueue");
+	RenderQueue();
+	$("QueueButton").classList.toggle("On", $("App").classList.contains("ShowQueue"));
+};
+$("CloseQueue").onclick = () => $("QueueButton").click();
+$("SyncPill").onclick = () => Go({ Kind: "Settings" });
+$("SettingsButton").onclick = () => Go({ Kind: "Settings" });
+$("GearIcon").innerHTML = Icon("Settings");
+
+function Toggle() {
+	if (!Current()) {
+		if (Lib.Songs.length) ShuffleAll(Lib.Songs);
+		return;
+	}
+	if (Audio.paused) Audio.play().catch(() => {});
+	else Audio.pause();
+}
+
+function RenderNow() {
+	const Song = Current();
+	$("PlayPause").innerHTML = Icon(Audio.paused ? "Play" : "Pause", 22);
+	$("PlayPause").title = Audio.paused ? "Play" : "Pause";
+	$("Shuffle").classList.toggle("On", Order.Shuffle);
+	$("Repeat").classList.toggle("On", Order.Repeat !== "Off");
+	$("Repeat").innerHTML = Icon("Repeat", 20) + (Order.Repeat === "One" ? `<span class="One">1</span>` : "");
+	$("Repeat").title = { Off: "Repeat", All: "Repeat all", One: "Repeat one" }[Order.Repeat];
+	document.body.classList.toggle("Paused", Audio.paused);
+	if (!Song) {
+		$("Now").innerHTML = "";
+		document.title = "Starfetch Music";
+		return;
+	}
+	const Liked = Lib.LikedSet.has(Song.Id);
+	$("Now").innerHTML = `<div class="Thumb">${Song.Art ? `<img src="${ArtUrl(Song.Id)}">` : Icon("Songs", 22)}</div><div class="Words"><div class="Title Link" data-album>${Esc(Song.Title)}</div><div class="Artist"><span class="Link" data-artist>${Esc(Song.Artist)}</span></div></div><button class="Heart${Liked ? " On" : ""}" style="opacity:1" title="Like">${Icon(Liked ? "Heart" : "HeartLine", 18)}</button>`;
+	$("Now").querySelector(".Heart").onclick = () => Like(Song.Id, !Liked);
+	$("Now").querySelector("[data-artist]").onclick = () => Go({ Kind: "Artist", Key: Song.Artist.toLowerCase() });
+	$("Now").querySelector("[data-album]").onclick = () => Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() });
+	$("Now").oncontextmenu = Event => SongMenu(Event, Song);
+	document.title = `${Song.Title} · ${Song.Artist}`;
+	if ("mediaSession" in navigator) {
+		// --> Note: shows the song in Windows' media overlay and makes the keyboard's media keys work
+		navigator.mediaSession.metadata = new MediaMetadata({ title: Song.Title, artist: Song.Artist, album: Song.Album, artwork: Song.Art ? [{ src: location.origin + ArtUrl(Song.Id), sizes: "512x512", type: "image/jpeg" }] : [] });
+	}
+}
+
+if ("mediaSession" in navigator) {
+	navigator.mediaSession.setActionHandler("play", () => Audio.play());
+	navigator.mediaSession.setActionHandler("pause", () => Audio.pause());
+	navigator.mediaSession.setActionHandler("previoustrack", () => Step(-1));
+	navigator.mediaSession.setActionHandler("nexttrack", () => Step(1));
+	navigator.mediaSession.setActionHandler("seekto", Event => Audio.currentTime = Event.seekTime);
+}
+
+function MarkPlaying() {
+	const Id = Order.Queue[Order.Index];
+	document.querySelectorAll(".Row").forEach(Row => {
+		const On = Row.dataset.id === Id;
+		Row.classList.toggle("Playing", On);
+		const Number = Row.querySelector(".Num span");
+		if (!Number) return;
+		if (On && !Number.dataset.was) {
+			Number.dataset.was = Number.textContent;
+			Number.innerHTML = `<span class="Bars"><i></i><i></i><i></i></span>`;
+		} else if (!On && Number.dataset.was) {
+			Number.textContent = Number.dataset.was;
+			delete Number.dataset.was;
+		}
+	});
+}
+
+let Dragging = false;
+function PaintSeek() {
+	const Length = Audio.duration || (Current()?.Duration || 0) / 1000;
+	if (!Dragging) {
+		$("SeekBar").value = Length ? Math.round(Audio.currentTime / Length * 1000) : 0;
+		$("Elapsed").textContent = Time(Audio.currentTime * 1000);
+	}
+	$("Total").textContent = Time(Length * 1000);
+	$("SeekBar").style.setProperty("--At", `${$("SeekBar").value / 10}%`);
+}
+Audio.addEventListener("timeupdate", PaintSeek);
+Audio.addEventListener("loadedmetadata", PaintSeek);
+Audio.addEventListener("play", () => { RenderNow(); Remember(); });
+Audio.addEventListener("pause", () => { RenderNow(); Remember(); });
+$("SeekBar").addEventListener("input", () => {
+	Dragging = true;
+	const Length = Audio.duration || 0;
+	$("Elapsed").textContent = Time($("SeekBar").value / 1000 * Length * 1000);
+	$("SeekBar").style.setProperty("--At", `${$("SeekBar").value / 10}%`);
+});
+$("SeekBar").addEventListener("change", () => {
+	Dragging = false;
+	if (Audio.duration) Audio.currentTime = $("SeekBar").value / 1000 * Audio.duration;
+});
+
+let LastVolume = 0.8;
+function PaintVolume() {
+	$("Volume").value = Math.round(Audio.volume * 100);
+	$("Volume").style.setProperty("--At", `${Audio.muted ? 0 : Audio.volume * 100}%`);
+	$("Mute").innerHTML = Icon(Audio.muted || Audio.volume === 0 ? "Mute" : "Volume", 20);
+}
+$("Volume").addEventListener("input", () => {
+	Audio.volume = $("Volume").value / 100;
+	Audio.muted = false;
+	PaintVolume();
+	Remember();
+});
+$("Mute").onclick = () => {
+	Audio.muted = !Audio.muted;
+	PaintVolume();
+};
+
+function RenderQueue() {
+	if (!$("App").classList.contains("ShowQueue")) return;
+	const Row = (Id, Index, IsNow) => {
+		const Song = Lib.ById.get(Id);
+		if (!Song) return "";
+		return `<div class="QRow${IsNow ? " Current" : ""}" data-at="${Index}"><div class="Thumb">${Song.Art ? `<img loading="lazy" src="${ArtUrl(Song.Id)}">` : Icon("Songs", 18)}</div><div class="Words"><div class="Title">${Esc(Song.Title)}</div><div class="Artist">${Esc(Song.Artist)}</div></div>${IsNow ? "" : `<button class="Ctl X" data-drop="${Index}" title="Remove from queue">${Icon("Close", 16)}</button>`}</div>`;
+	};
+	const Now = Order.Index >= 0 ? Row(Order.Queue[Order.Index], Order.Index, true) : "";
+	const Next = Order.Queue.slice(Order.Index + 1, Order.Index + 101).map((Id, Offset) => Row(Id, Order.Index + 1 + Offset, false)).join("");
+	$("QueueList").innerHTML = Now ? `<h3>Now playing</h3>${Now}<h3>Next up</h3>${Next || `<div class="Empty" style="padding:8px 12px">Nothing after this.</div>`}` : `<div class="Empty">Play something and it shows up here.</div>`;
+	$("QueueList").querySelectorAll(".QRow").forEach(Item => Item.onclick = Event => {
+		if (Event.target.closest("[data-drop]")) {
+			Order.Queue.splice(Number(Event.target.closest("[data-drop]").dataset.drop), 1);
+			RenderQueue();
+			return;
+		}
+		const At = Number(Item.dataset.at);
+		if (At === Order.Index) return;
+		Order.Heading = At > Order.Index ? 1 : -1;
+		Order.Index = At;
+		Load(true);
+	});
+}
+
+// --> Remembering where you were <--
+let SaveTimer = 0;
+function Remember() {
+	clearTimeout(SaveTimer);
+	SaveTimer = setTimeout(() => Api("/api/player", { Queue: Order.Queue.slice(0, 2000), Source: Order.Source.slice(0, 2000), Index: Order.Index, At: Audio.currentTime || 0, Shuffle: Order.Shuffle, Repeat: Order.Repeat, Volume: Audio.volume }).catch(() => {}), 800);
+}
+setInterval(() => !Audio.paused && Remember(), 10000);
+
+async function Restore() {
+	try {
+		const Saved = await Api("/api/player");
+		Audio.volume = typeof Saved.Volume === "number" ? Saved.Volume : 0.8;
+		Order.Shuffle = !!Saved.Shuffle;
+		Order.Repeat = Saved.Repeat || "Off";
+		Order.Queue = (Saved.Queue || []).filter(Id => Lib.ById.has(Id));
+		Order.Source = (Saved.Source || []).filter(Id => Lib.ById.has(Id));
+		Order.Index = Math.min(Math.max(0, Saved.Index || 0), Order.Queue.length - 1);
+		if (Order.Index >= 0 && Order.Queue.length) Load(false, Saved.At || 0);
+	} catch {}
+	PaintVolume();
+	RenderNow();
+}
+
+// --> Keyboard <--
+document.addEventListener("keydown", Event => {
+	const Typing = Event.target.closest("input, textarea");
+	if (Event.ctrlKey && Event.key.toLowerCase() === "f") {
+		Event.preventDefault();
+		$("SearchBox").focus();
+		$("SearchBox").select();
+	} else if (!Typing && Event.code === "Space") {
+		Event.preventDefault();
+		Toggle();
+	} else if (!Typing && Event.ctrlKey && Event.key === "ArrowRight") {
+		Step(1);
+	} else if (!Typing && Event.ctrlKey && Event.key === "ArrowLeft") {
+		Step(-1);
+	} else if (!Typing && Event.key === "ArrowRight") {
+		Audio.currentTime = Math.min(Audio.duration || 0, Audio.currentTime + 5);
+	} else if (!Typing && Event.key === "ArrowLeft") {
+		Audio.currentTime = Math.max(0, Audio.currentTime - 5);
+	} else if (Event.key === "Escape") {
+		document.querySelectorAll(".Menu").forEach(Menu => Menu.remove());
+		if (Typing === $("SearchBox")) $("SearchBox").blur();
+	}
+});
+
+// --> Watching for changes (new songs found, or a sync from the phone) <--
+async function Watch() {
+	try {
+		const Info = await Api("/api/revision");
+		$("ScanNote").textContent = Info.Scanning ? (Info.ScanNote || "Looking for songs…") : "";
+		if (Info.Revision !== Lib.Revision) await LoadLibrary();
+		const Settings = await Api("/api/settings");
+		const Busy = !!Settings.SyncNote;
+		const Paired = Settings.Devices.length;
+		const Latest = Math.max(0, ...Settings.Devices.map(Device => Device.LastSync || 0));
+		$("SyncDot").className = "Dot" + (Busy ? " Busy" : Paired ? " Good" : "");
+		$("SyncText").textContent = Busy ? Settings.SyncNote : Paired ? (Latest ? `Synced with ${Settings.Devices[0].Name} ${Ago(Latest)}` : `Paired with ${Settings.Devices[0].Name}`) : "Sync with your phone";
+	} catch {}
+	setTimeout(Watch, 2500);
+}
+
+function Ago(Seconds) {
+	const Gap = Date.now() / 1000 - Seconds;
+	if (Gap < 90) return "just now";
+	if (Gap < 3600) return `${Math.round(Gap / 60)} min ago`;
+	if (Gap < 86400) return `${Math.round(Gap / 3600)} hr ago`;
+	return new Date(Seconds * 1000).toLocaleDateString();
+}
+
+// --> Start <--
+(async () => {
+	PaintVolume();
+	await LoadLibrary();
+	await Restore();
+	Watch();
+})();
+</script>
+</body>
+</html>

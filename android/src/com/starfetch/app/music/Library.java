@@ -55,6 +55,10 @@ public final class Library {
 
 	// --> Loading <--
 	public static Library Load(Context App) {
+		return Load(App, false);
+	}
+
+	public static Library Load(Context App, boolean WithRemoved) {
 		// --> Note: reads every song Android knows about, skipping ringtones, alarms and very short clips
 		Edits.Load(App);
 		Playlists Hidden = Playlists.Get(App);
@@ -90,7 +94,8 @@ public final class Library {
 					}
 				}
 
-				if (Path != null && Hidden.IsHidden(Path)) continue;
+				// --> Note: sync also needs removed songs, so it can match them up with the PC
+				if (Path != null && !WithRemoved && Hidden.IsHidden(Path)) continue;
 
 				long Length = Rows.getLong(5);
 				Uri Link = ContentUris.withAppendedId(Source, Id);

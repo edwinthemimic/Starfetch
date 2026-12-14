@@ -112,6 +112,17 @@ public final class Edits {
 		else All.put(Path, Fix);
 	}
 
+	public static Map<String, Change> All() {
+		return new java.util.HashMap<>(All);
+	}
+
+	public static void ReplaceAll(Map<String, Change> Fixes) {
+		// --> Note: used by sync, which works out the whole agreed set of edits at once
+		All.clear();
+		All.putAll(Fixes);
+		Save();
+	}
+
 	public static void Commit() {
 		Save();
 	}

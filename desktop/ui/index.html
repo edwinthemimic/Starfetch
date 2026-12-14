@@ -913,6 +913,7 @@ html.Phone .PhoneOnly { display: flex !important; }
 		<button class="NavItem Sub" data-page="Edit"><svg class="I"><use href="#i-wand"/></svg>GIF editor</button>
 		<button class="NavItem Sub" data-page="Video"><svg class="I"><use href="#i-video"/></svg>Video editor</button>
 		<div class="NavSep"></div>
+		<button class="NavItem" id="OpenMusicNav" title="Opens Starfetch Music, the music player, in its own window"><svg class="I"><use href="#i-music"/></svg>Starfetch Music</button>
 		<button class="NavItem" data-page="History"><svg class="I"><use href="#i-history"/></svg>History<span class="Count" id="NavHistoryCount"></span></button>
 		<button class="NavItem" data-page="Updates"><svg class="I"><use href="#i-refresh"/></svg>Updates<span class="NavDot" id="NavUpdateDot" hidden></span></button>
 		<button class="NavItem" data-page="Settings"><svg class="I"><use href="#i-sliders"/></svg>Settings</button>
@@ -5353,6 +5354,21 @@ StartSky();
 RevealCards($("Page-YouTube"));
 if (window.pywebview && window.pywebview.api && window.pywebview.api.Init) Start();
 else window.addEventListener("pywebviewready", Start, { once: true });
+
+// --> Starfetch Music: the music player opens in its own window (the phone has its own Music app instead)
+(() => {
+	const Button = document.getElementById("OpenMusicNav");
+	if (!Button) return;
+	if (window.Android) {
+		Button.remove();
+		return;
+	}
+	Button.addEventListener("click", () => {
+		try {
+			Api().OpenMusic();
+		} catch (Error) {}
+	});
+})();
 </script>
 </body>
 </html>

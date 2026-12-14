@@ -113,6 +113,9 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private LinearLayout RemixQuality;
 	private Remix.Made RemixPlayed;
 	private final Remix.Watcher RemixWatcher = this::RefreshRemix;
+	private final Sync.Watcher SyncWatcher = this::RefreshSync;
+	private LinearLayout SyncArea;
+	private int SyncSeen;
 	private LinearLayout LyricsCard;
 	private FrameLayout LyricsWindow;
 	private LinearLayout LyricsCardLines;
@@ -207,10 +210,14 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Music.Listen(this);
 		Downloads.Listen(this);
 		Remix.Watch(RemixWatcher);
+		Sync.Watch(SyncWatcher);
 		Resumed = true;
 		com.starfetch.app.Updater.Check(this, false);
 		// --> Note: songs added to the phone while the app was closed show up when you come back
 		if (HasPermission() && System.currentTimeMillis() - LastLoad > 4000) LoadLibrary();
+		// --> Note: paired with a PC: sync by itself on Wi-Fi, at most every ten minutes
+		if (HasPermission()) Sync.MaybeAuto(this);
+		SyncSeen = Sync.Revision;
 		ShownSong = -1;
 		RefreshPlayer();
 		Main.post(Ticker);
@@ -222,6 +229,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Music.Unlisten(this);
 		Downloads.Unlisten(this);
 		Remix.Unwatch(RemixWatcher);
+		Sync.Unwatch(SyncWatcher);
 		Main.removeCallbacks(Ticker);
 		Resumed = false;
 		Content.removeCallbacks(Frame);
@@ -2651,6 +2659,11 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Shelf.addView(HiddenRow);
 		Page.addView(Shelf);
 
+		Page.addView(Heading("Sync with your PC"));
+		SyncArea = Group();
+		Page.addView(SyncArea);
+		FillSync();
+
 		Page.addView(Heading("About"));
 		LinearLayout Facts = Group();
 		Facts.addView(Fact("Your version", com.starfetch.app.Updater.CurrentName(this) + "  ·  build " + com.starfetch.app.Updater.CurrentCode(this)));
@@ -3036,6 +3049,185 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		else How = (Change > 0 ? "sped up " : "slowed down ") + Math.max(1, Math.round(Math.abs(Change) * 100)) + "% from " + Vocal + " BPM";
 		boolean Half = Math.abs(Done.VocalBpm * Done.Ratio - Done.BeatBpm) > 2;
 		return "Instrumental at " + Beat + " BPM. Vocals " + How + (Half ? " (matched in half or double time)" : "") + ".";
+	}
+
+	// --> Sync with the PC <--
+	private void RefreshSync() {
+		// --> Note: when sync changed songs or lists, the library is read again so it all shows up
+		if (Sync.Revision != SyncSeen && !Sync.Busy) {
+			SyncSeen = Sync.Revision;
+			LoadLibrary();
+		}
+
+		FillSync();
+	}
+
+	private void FillSync() {
+		if (SyncArea == null) return;
+
+		SyncArea.removeAllViews();
+		if (!Sync.Paired(this)) {
+			TextView About = Look.Text(this, "Keep songs, liked songs, playlists, edited details and removed songs the same here and in Starfetch Music on your PC. It works over your own Wi-Fi, nothing goes online.", 13, Muted, 450);
+			About.setPadding(0, Dp(10), 0, Dp(12));
+			SyncArea.addView(About);
+			if (!Sync.Problem.isEmpty()) {
+				TextView Trouble = Look.Text(this, Sync.Problem, 13, Look.Danger, 550);
+				Trouble.setPadding(0, 0, 0, Dp(10));
+				SyncArea.addView(Trouble);
+			}
+
+			TextView Pair = Look.Button(this, "Pair with PC", 0, true);
+			Pair.setOnClickListener(Target -> PairSheet());
+			LinearLayout Row = new LinearLayout(this);
+			Row.addView(Pair);
+			SyncArea.addView(Row);
+			return;
+		}
+
+		SyncArea.addView(Fact("Paired with", Sync.PcName(this)));
+		TextView State = Look.Text(this, "", 13.5f, Muted, 550);
+		State.setPadding(0, Dp(12), 0, Dp(6));
+		long Last = Sync.LastSync(this);
+		if (Sync.Busy) {
+			State.setText(Sync.Step + (Sync.Progress >= 0 ? "  ·  " + Math.round(Sync.Progress * 100) + "%" : ""));
+			State.setTextColor(Accent);
+		} else if (!Sync.Problem.isEmpty()) {
+			State.setText(Sync.Problem);
+			State.setTextColor(Look.Danger);
+		} else {
+			State.setText(Last == 0 ? "Not synced yet." : "Last synced " + android.text.format.DateUtils.getRelativeTimeSpanString(Last, System.currentTimeMillis(), 60000) + ".");
+		}
+
+		SyncArea.addView(State);
+		if (Sync.Busy) {
+			ProgressBar Bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+			Bar.setMax(1000);
+			Bar.setIndeterminate(Sync.Progress < 0);
+			if (Sync.Progress >= 0) Bar.setProgress(Math.round(Sync.Progress * 1000));
+			Bar.setProgressTintList(ColorStateList.valueOf(Accent));
+			Bar.setIndeterminateTintList(ColorStateList.valueOf(Accent));
+			Bar.setProgressBackgroundTintList(ColorStateList.valueOf(0x22FFFFFF));
+			SyncArea.addView(Bar, new LinearLayout.LayoutParams(-1, Dp(6)));
+		}
+
+		LinearLayout Buttons = new LinearLayout(this);
+		Buttons.setPadding(0, Dp(10), 0, 0);
+		TextView Now = Look.Button(this, Sync.Busy ? "Syncing…" : "Sync now", R.drawable.ic_shuffle, true);
+		Now.setAlpha(Sync.Busy ? 0.5f : 1f);
+		Now.setOnClickListener(Target -> Sync.Start(this));
+		Buttons.addView(Now);
+		Buttons.addView(Look.Gap(this, 10, 1));
+		TextView Forget = Look.Button(this, "Unpair", 0, false);
+		Forget.setOnClickListener(Target -> {
+			if (Sync.Busy) return;
+
+			Sync.Unpair(this);
+			FillSync();
+		});
+		Buttons.addView(Forget);
+		SyncArea.addView(Buttons);
+		TextView Note = Look.Text(this, "Syncs by itself when you open Starfetch Music on Wi-Fi. Starfetch Music has to be open on the PC. Songs from the PC are saved in Download/Starfetch/Music.", 12.5f, Look.Faint, 450);
+		Note.setPadding(0, Dp(12), 0, 0);
+		SyncArea.addView(Note);
+	}
+
+	private void PairSheet() {
+		// --> Note: finds Starfetch PCs on the Wi-Fi, or takes the address shown in the PC's settings, then asks for the PC's code
+		Sheet Menu = new Sheet(this).Header(null, 0, "Pair with your PC", "On your PC: Starfetch Music → Settings → Pair a phone");
+		LinearLayout Body = new LinearLayout(this);
+		Body.setOrientation(LinearLayout.VERTICAL);
+		Body.setPadding(Dp(20), Dp(4), Dp(20), Dp(12));
+		Menu.AddView(Body);
+		TextView Status = Look.Text(this, "Looking for PCs on your Wi-Fi…", 14, Muted, 500);
+		Body.addView(Status);
+		LinearLayout Found = new LinearLayout(this);
+		Found.setOrientation(LinearLayout.VERTICAL);
+		Body.addView(Found);
+		TextView Typed = Look.Text(this, "Can't find it? Type the PC's address", 14, Accent, 600);
+		Typed.setPadding(0, Dp(14), 0, Dp(4));
+		Typed.setOnClickListener(Target -> AskCode(Body, null, 0, "your PC"));
+		Body.addView(Typed);
+		Menu.Show();
+		Sync.Find(Pcs -> {
+			if (Found.getParent() == null) return;
+
+			Found.removeAllViews();
+			Status.setText(Pcs.isEmpty() ? "No PC found. Open Starfetch Music on your PC, check both are on the same Wi-Fi, and that Windows allowed Starfetch on private networks." : "Tap your PC:");
+			for (SyncClient.Pc Pc : Pcs) {
+				LinearLayout Row = new LinearLayout(this);
+				Row.setGravity(Gravity.CENTER_VERTICAL);
+				Row.setPadding(0, Dp(12), 0, Dp(12));
+				LinearLayout Words = new LinearLayout(this);
+				Words.setOrientation(LinearLayout.VERTICAL);
+				Words.addView(Look.Text(this, Pc.Name, 16, Color.WHITE, 650));
+				Words.addView(Look.Text(this, Pc.Host, 12.5f, Muted, 450));
+				Row.addView(Words, new LinearLayout.LayoutParams(0, -2, 1));
+				Look.Press(Row);
+				Row.setOnClickListener(Target -> AskCode(Body, Pc.Host, Pc.Port, Pc.Name));
+				Found.addView(Row);
+			}
+		});
+	}
+
+	private void AskCode(LinearLayout Body, String Host, int Port, String Name) {
+		Body.removeAllViews();
+		Body.addView(Look.Text(this, Host == null ? "Type the PC's address and the code, both shown in Starfetch Music's settings on the PC." : "Type the code shown on " + Name + ".", 14, Color.WHITE, 550));
+		EditText Address = null;
+		if (Host == null) {
+			Address = Field("PC address, like 192.168.1.20", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+			Body.addView(Address);
+		}
+
+		EditText Code = Field("6-digit code", android.text.InputType.TYPE_CLASS_NUMBER);
+		Body.addView(Code);
+		TextView Trouble = Look.Text(this, "", 13, Look.Danger, 550);
+		Trouble.setPadding(0, Dp(8), 0, 0);
+		Body.addView(Trouble);
+		TextView Go = Look.Button(this, "Pair", 0, true);
+		LinearLayout Row = new LinearLayout(this);
+		Row.setPadding(0, Dp(12), 0, 0);
+		Row.addView(Go);
+		Body.addView(Row);
+		EditText Where = Address;
+		Go.setOnClickListener(Target -> {
+			String To = Where == null ? Host : Where.getText().toString().trim();
+			String Digits = Code.getText().toString().replaceAll("\\D", "");
+			if (To == null || To.isEmpty() || Digits.length() != 6) {
+				Trouble.setText(To == null || To.isEmpty() ? "Type the PC's address." : "The code has 6 digits.");
+				return;
+			}
+
+			Go.setText("Pairing…");
+			Trouble.setText("");
+			Sync.Pair(this, To, Port > 0 ? Port : SyncClient.Port, Digits, Problem -> {
+				if (Problem != null) {
+					Go.setText("Pair");
+					Trouble.setText(Problem);
+					return;
+				}
+
+				Body.removeAllViews();
+				Body.addView(Look.Text(this, "Paired with " + Sync.PcName(this) + ". Syncing now, you can close this.", 15, Look.Good, 600));
+				FillSync();
+			});
+		});
+		Code.requestFocus();
+	}
+
+	private EditText Field(String Hint, int Kind) {
+		EditText Box = new EditText(this);
+		Box.setHint(Hint);
+		Box.setHintTextColor(Look.Faint);
+		Box.setTextColor(Color.WHITE);
+		Box.setTextSize(16);
+		Box.setSingleLine(true);
+		Box.setInputType(Kind);
+		Box.setBackground(Look.Round(Look.Raised, Dp(10)));
+		Box.setPadding(Dp(14), Dp(10), Dp(14), Dp(10));
+		LinearLayout.LayoutParams Place = new LinearLayout.LayoutParams(-1, -2);
+		Place.topMargin = Dp(12);
+		Box.setLayoutParams(Place);
+		return Box;
 	}
 
 	private LinearLayout Fact(String Label, String Value) {

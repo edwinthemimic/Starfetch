@@ -1,5 +1,8 @@
 # Starfetch changes
 
+## 1.11.0
+- Starfetch Music shows what you're listening to on Discord: "Listening to Local Files" with the song name, artist and a progress bar, cleared while paused. Turn it on in Starfetch Music → Settings → Discord (it needs a free Discord application ID; the steps are on that page). It talks only to the Discord app on your PC.
+
 ## 1.10.0
 - Starfetch Music for PC: a music player in its own window, with its own Start menu and desktop shortcut and icon (also opened from the new Starfetch Music button in the sidebar). Songs, albums, artists, liked songs, playlists, search, queue, shuffle and repeat, editing details and covers, removing songs, media keys, and it remembers where you were. Formats Windows can't play (AIFF, WMA, ALAC and others) are converted on first play.
 - Sync with your phone: pair once with a code, then songs, liked songs, playlists, edited details and removed songs stay the same on your PC and Starfetch Music on Android, over your own Wi-Fi. Changes on either side are merged, songs go both ways, and a song deleted on one side is removed from the other's library (the file is kept).

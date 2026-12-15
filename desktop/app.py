@@ -16,6 +16,7 @@ import platform
 import re
 import shutil
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.10.0"
+AppVersion = "1.11.0"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -5972,11 +5973,168 @@ class SyncHandler(http.server.BaseHTTPRequestHandler):
 			self.Reply(500, {"Error": str(Error)})
 
 
+# --> Discord: show what's playing <--
+class DiscordPresence:
+	# --> Note: talks to the Discord app on this PC (its local pipe, nothing goes online from here) so your profile shows
+	# --> Note: "Listening to <your Discord app's name>" with the song and artist. Discord needs an application ID for that, set in Settings
+	def __init__(self, Library):
+		self.Library = Library
+		self.Link = None
+		self.LinkedId = ""
+		self.Want = None
+		self.Sent = "unset"
+		self.Status = ""
+		self.Refused = ""
+		self.Wake = threading.Event()
+		threading.Thread(target=self.Loop, daemon=True).start()
+
+	def Settings(self):
+		Saved = self.Library.Setup.get("Discord") or {}
+		return bool(Saved.get("On", True)), re.sub(r"\D", "", str(Saved.get("AppId", "")))
+
+	def Show(self, Song, Playing, At, Length):
+		# --> Note: called by the window whenever a song starts, pauses, resumes or jumps; paused clears the status, like Spotify
+		if not Song or not Playing:
+			self.Want = None
+		else:
+			Title = (Song["Title"] or "Unknown song")[:128]
+			Artist = (Song["Artist"] or "Unknown artist")[:128]
+			Now = int(time.time() * 1000)
+			Start = Now - int(max(0, At) * 1000)
+			Activity = {
+				"type": 2,
+				"details": Title if len(Title) >= 2 else Title + "\u200b",
+				"state": Artist if len(Artist) >= 2 else Artist + "\u200b",
+				"timestamps": {"start": Start},
+				"assets": {"large_text": f"Local files · {Song['Album']}"[:128] if Song.get("Album") and Song["Album"] != "Unknown album" else "Local files"},
+			}
+			if Length and Length > 0:
+				Activity["timestamps"]["end"] = Start + int(Length)
+
+			self.Want = Activity
+
+		self.Wake.set()
+
+	def Refresh(self):
+		self.Refused = ""
+		self.Sent = "unset"
+		self.Wake.set()
+
+	# --> The pipe <--
+	def Open(self, AppId):
+		for Number in range(10):
+			try:
+				if os.name == "nt":
+					Pipe = open(rf"\\?\pipe\discord-ipc-{Number}", "r+b", buffering=0)
+					Read, Write, Close = Pipe.read, Pipe.write, Pipe.close
+				else:
+					import socket
+					Base = os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("TMPDIR") or "/tmp"
+					Pipe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+					Pipe.connect(os.path.join(Base, f"discord-ipc-{Number}"))
+					Read, Write, Close = Pipe.recv, Pipe.sendall, Pipe.close
+			except OSError:
+				continue
+
+			self.Link = (Read, Write, Close)
+			try:
+				self.Send(0, {"v": 1, "client_id": AppId})
+				Op, Reply = self.Receive()
+			except Exception:
+				self.Drop()
+				continue
+
+			if Op == 2 or Reply.get("evt") == "ERROR":
+				self.Drop()
+				Reason = (Reply.get("message") or (Reply.get("data") or {}).get("message") or "").strip()
+				self.Status = f"Discord didn't accept that application ID ({Reason or 'invalid ID'}). Check it in the Discord Developer Portal."
+				self.Refused = AppId
+				return False
+
+			self.LinkedId = AppId
+			self.Status = "Connected to Discord"
+			return True
+
+		self.Status = "Discord isn't open on this PC"
+		return False
+
+	def Send(self, Op, Value):
+		Data = json.dumps(Value).encode("utf-8")
+		self.Link[1](struct.pack("<II", Op, len(Data)) + Data)
+
+	def Receive(self):
+		Head = self.ReadExactly(8)
+		Op, Size = struct.unpack("<II", Head)
+		return Op, json.loads(self.ReadExactly(Size).decode("utf-8") or "{}")
+
+	def ReadExactly(self, Count):
+		Data = b""
+		while len(Data) < Count:
+			Chunk = self.Link[0](Count - len(Data))
+			if not Chunk:
+				raise OSError("Discord closed the connection")
+
+			Data += Chunk
+
+		return Data
+
+	def Drop(self):
+		if self.Link:
+			try:
+				self.Link[2]()
+			except Exception:
+				pass
+
+		self.Link = None
+		self.LinkedId = ""
+
+	def Loop(self):
+		# --> Note: one worker does all the talking; it retries every 15 seconds while Discord is closed
+		while True:
+			self.Wake.wait(15)
+			self.Wake.clear()
+			On, AppId = self.Settings()
+			if not On or not AppId:
+				self.Drop()
+				self.Status = "" if not On else "Add your Discord application ID to turn this on"
+				self.Sent = "unset"
+				continue
+
+			try:
+				if self.Link and self.LinkedId != AppId:
+					self.Drop()
+
+				if not self.Link:
+					# --> Note: an ID Discord refused isn't tried again until it's changed in Settings
+					if AppId == self.Refused:
+						continue
+
+					self.Sent = "unset"
+					if not self.Open(AppId):
+						continue
+
+				Want = self.Want
+				if Want == self.Sent:
+					continue
+
+				self.Send(1, {"cmd": "SET_ACTIVITY", "args": {"pid": os.getpid(), "activity": Want}, "nonce": uuid.uuid4().hex})
+				Op, Reply = self.Receive()
+				if Reply.get("evt") == "ERROR":
+					self.Status = "Discord refused the status: " + str((Reply.get("data") or {}).get("message", ""))
+				else:
+					self.Status = "Connected to Discord"
+					self.Sent = Want
+			except Exception:
+				self.Drop()
+				self.Status = "Discord isn't open on this PC"
+
+
 # --> The music window's own local server <--
 class MusicHandler(http.server.BaseHTTPRequestHandler):
 	protocol_version = "HTTP/1.1"
 	Library = None
 	Sync = None
+	Discord = None
 	Token = ""
 	Window = None
 	Folder = ""
@@ -6083,6 +6241,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 				"Folders": Lib.Setup.get("Folders", []), "SyncFolder": Lib.SyncFolder(), "Version": AppVersion, "PcName": Lib.Sync["PcName"],
 				"Devices": Devices, "Code": Sync.Code if Sync.Code and time.time() < Sync.CodeUntil else None, "CodeLeft": max(0, int(Sync.CodeUntil - time.time())),
 				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(),
+				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Status": MusicHandler.Discord.Status},
 			})
 		elif Path == "/api/player":
 			self.Reply(200, Lib.Player)
@@ -6171,6 +6330,13 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 		elif Path == "/api/player":
 			Lib.Player = Asked
 			WriteJson(MusicPath("player.json"), Asked)
+		elif Path == "/api/presence":
+			Song = next((Item for Item in Lib.Songs() if Item["Id"] == Asked.get("Id")), None) if Asked.get("Id") else None
+			MusicHandler.Discord.Show(Song, bool(Asked.get("Playing")), float(Asked.get("At") or 0), float(Asked.get("Length") or 0))
+		elif Path == "/api/discord":
+			Lib.Setup["Discord"] = {"On": bool(Asked.get("On")), "AppId": re.sub(r"\D", "", str(Asked.get("AppId") or ""))[:24]}
+			Lib.SaveSetup()
+			MusicHandler.Discord.Refresh()
 		elif Path == "/api/pair":
 			Result["Code"] = MusicHandler.Sync.NewCode()
 		elif Path == "/api/unpair":
@@ -6204,6 +6370,7 @@ def StartMusicServers(Headless=False):
 	Sync = MusicSync(Library)
 	MusicHandler.Library = Library
 	MusicHandler.Sync = Sync
+	MusicHandler.Discord = DiscordPresence(Library)
 	MusicHandler.Token = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
 	MusicHandler.Folder = MusicUiFolder()
 	try:

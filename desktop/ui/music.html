@@ -961,6 +961,12 @@ async function DrawSettings(View) {
 			<p style="margin-top:6px;font-size:12.5px">If Windows asks whether Starfetch may use the network, allow it on <b>Private networks</b>, or your phone won't find this PC.</p>
 			<div class="Field" style="margin-top:6px"><span style="color:var(--Muted);font-size:13px">This PC's name</span><input id="PcName" value="${Esc(Info.PcName)}"><button class="Pill" id="SaveName">Save</button></div>
 		</div>
+		<div class="Section"><h3>Discord</h3><p>While a song plays, your Discord profile shows <b>Listening to Local Files</b> with the song name and artist (paused songs aren't shown). Starfetch talks to the Discord app on this PC, nothing is sent anywhere else.</p>
+			<label style="display:flex;align-items:center;gap:10px;margin:6px 0 12px;cursor:pointer"><input type="checkbox" id="DiscordOn" ${Info.Discord.On ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent)">Show what I'm listening to on Discord</label>
+			<div class="Field"><span style="color:var(--Muted);font-size:13px">Application ID</span><input id="DiscordId" value="${Esc(Info.Discord.AppId)}" placeholder="18 or 19 digits" style="width:220px"><button class="Pill Primary" id="SaveDiscord">Save</button></div>
+			<p id="DiscordStatus" style="margin-top:10px;color:${/Connected/.test(Info.Discord.Status) ? "var(--Good)" : "var(--Muted)"}">${Esc(Info.Discord.Status)}</p>
+			${Info.Discord.AppId ? "" : `<ol class="Steps"><li>Open <b>discord.com/developers/applications</b> and sign in with your Discord account.</li><li>Click <b>New Application</b>, name it <b>Local Files</b> (Discord shows this name: "Listening to Local Files") and create it.</li><li>On its <b>General Information</b> page, copy the <b>Application ID</b>, paste it above and press Save.</li><li>Optional: upload an <b>App Icon</b> there for a picture next to the song.</li><li>In Discord, <b>Settings → Activity Privacy → Share your detected activities with others</b> has to be on.</li></ol>`}
+		</div>
 		<div class="Section"><h3>Music folders</h3><p>Starfetch Music shows the songs in these folders and everything inside them.</p>
 			${Info.Folders.map((Folder, Index) => `<div class="FolderRow"><div class="Path">${Esc(Folder)}</div><button class="Pill" data-remove="${Index}">Remove</button></div>`).join("") || `<p>No folders yet.</p>`}
 			<div style="display:flex;gap:10px;margin-top:12px"><button class="Pill Primary" id="AddFolder">Add a folder</button><button class="Pill" id="Rescan">Look for new songs</button></div>
@@ -977,6 +983,14 @@ async function DrawSettings(View) {
 		await Api("/api/unpair", { Id: Button.dataset.unpair });
 		Render(true);
 	});
+	const SaveDiscord = async () => {
+		await Api("/api/discord", { On: $("DiscordOn").checked, AppId: $("DiscordId").value });
+		Presence();
+		Toast("Saved");
+		setTimeout(() => Here.Kind === "Settings" && Render(true), 2500);
+	};
+	$("SaveDiscord").onclick = SaveDiscord;
+	$("DiscordOn").onchange = SaveDiscord;
 	$("SaveName").onclick = async () => {
 		await Api("/api/rename-pc", { Name: $("PcName").value });
 		Toast("Saved");
@@ -1266,8 +1280,21 @@ function PaintSeek() {
 }
 Audio.addEventListener("timeupdate", PaintSeek);
 Audio.addEventListener("loadedmetadata", PaintSeek);
-Audio.addEventListener("play", () => { RenderNow(); Remember(); });
-Audio.addEventListener("pause", () => { RenderNow(); Remember(); });
+Audio.addEventListener("play", () => { RenderNow(); Remember(); Presence(); });
+Audio.addEventListener("pause", () => { RenderNow(); Remember(); Presence(); });
+Audio.addEventListener("seeked", () => Presence());
+Audio.addEventListener("loadedmetadata", () => Presence());
+
+// --> Discord: tells Starfetch what's playing, so your Discord profile can show it <--
+let PresenceTimer = 0;
+function Presence() {
+	clearTimeout(PresenceTimer);
+	PresenceTimer = setTimeout(() => {
+		const Song = Current();
+		const Length = Audio.duration && isFinite(Audio.duration) ? Audio.duration * 1000 : Song?.Duration || 0;
+		Api("/api/presence", { Id: Song?.Id || "", Playing: !!Song && !Audio.paused, At: Audio.currentTime || 0, Length }).catch(() => {});
+	}, 400);
+}
 $("SeekBar").addEventListener("input", () => {
 	Dragging = true;
 	const Length = Audio.duration || 0;

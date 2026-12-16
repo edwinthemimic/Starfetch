@@ -21,6 +21,7 @@
 		--BrandA: #8f6bff;
 		--BrandB: #ff6bb5;
 		--Row: 56px;
+		--OnAccent: #0b0c10;
 	}
 
 	* { box-sizing: border-box; }
@@ -69,8 +70,8 @@
 
 	/* --> Main area <-- */
 	#Top { display: flex; align-items: center; gap: 10px; padding: 14px 20px; position: absolute; top: 0; left: 0; right: 12px; z-index: 5; transition: background .2s; }
-	#Top.Solid { background: #16181fee; backdrop-filter: blur(12px); }
-	.Round { width: 34px; height: 34px; border-radius: 50%; background: #0b0c10b0; display: grid; place-items: center; color: var(--Text); }
+	#Top.Solid { background: color-mix(in srgb, var(--Surface) 93%, transparent); backdrop-filter: blur(12px); }
+	.Round { width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--Bg) 70%, transparent); display: grid; place-items: center; color: var(--Text); }
 	.Round:disabled { opacity: .35; cursor: default; }
 	.Search { flex: 0 1 380px; display: flex; align-items: center; gap: 10px; background: var(--Raised); border-radius: 24px; padding: 0 14px; height: 40px; border: 1px solid transparent; }
 	.Search:focus-within { border-color: var(--Line); background: var(--Hover); }
@@ -81,7 +82,7 @@
 	.Page { padding: 72px 28px 32px; }
 
 	/* --> Headers <-- */
-	.Hero { display: flex; align-items: flex-end; gap: 24px; padding: 84px 28px 24px; background: linear-gradient(180deg, var(--Tint, #3a3f55) 0%, var(--Surface) 100%); }
+	.Hero { display: flex; align-items: flex-end; gap: 24px; padding: 84px 28px 24px; background: linear-gradient(180deg, var(--Tint, color-mix(in srgb, var(--Accent) 30%, var(--Surface))) 0%, var(--Surface) 100%); }
 	.Hero .Cover { width: 200px; height: 200px; border-radius: 8px; box-shadow: 0 8px 40px #0008; flex: none; background: var(--Raised) center/cover; display: grid; place-items: center; color: var(--Faint); overflow: hidden; }
 	.Hero .Cover.Liked { background: linear-gradient(135deg, #4a2bd6, #8fd3ff); color: #fff; }
 	.Hero .Cover svg { width: 72px; height: 72px; }
@@ -89,7 +90,7 @@
 	.Hero h1 { font-size: clamp(32px, 5vw, 72px); line-height: 1.05; margin: 6px 0 12px; font-weight: 850; letter-spacing: -.02em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 	.Hero .Meta { color: #ffffffd0; font-size: 13.5px; }
 	.Actions { display: flex; align-items: center; gap: 18px; padding: 20px 28px; }
-	.BigPlay { width: 56px; height: 56px; border-radius: 50%; background: var(--Accent); color: #0b0c10; display: grid; place-items: center; box-shadow: 0 8px 20px #0006; transition: transform .1s; }
+	.BigPlay { width: 56px; height: 56px; border-radius: 50%; background: var(--Accent); color: var(--OnAccent); display: grid; place-items: center; box-shadow: 0 8px 20px #0006; transition: transform .1s; }
 	.BigPlay:hover { transform: scale(1.05); }
 	.BigPlay svg { width: 26px; height: 26px; }
 	.Ghost { color: var(--Muted); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; }
@@ -99,7 +100,7 @@
 	h2 { font-size: 22px; margin: 26px 0 14px; font-weight: 800; }
 	.Pill { padding: 8px 16px; border-radius: 20px; background: var(--Raised); font-weight: 600; font-size: 13px; }
 	.Pill:hover { background: var(--Hover); }
-	.Pill.Primary { background: var(--Accent); color: #0b0c10; }
+	.Pill.Primary { background: var(--Accent); color: var(--OnAccent); }
 	.Pill.Danger { color: var(--Danger); }
 
 	/* --> Song table <-- */
@@ -148,7 +149,7 @@
 	.Card .Art svg { width: 48px; height: 48px; }
 	.Card .Name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.Card .Sub { color: var(--Muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-	.Card .Hover { position: absolute; right: 20px; top: calc(100% - 118px); width: 46px; height: 46px; border-radius: 50%; background: var(--Accent); color: #0b0c10; display: grid; place-items: center; opacity: 0; transform: translateY(8px); transition: .2s; box-shadow: 0 8px 16px #0007; }
+	.Card .Hover { position: absolute; right: 20px; top: calc(100% - 118px); width: 46px; height: 46px; border-radius: 50%; background: var(--Accent); color: var(--OnAccent); display: grid; place-items: center; opacity: 0; transform: translateY(8px); transition: .2s; box-shadow: 0 8px 16px #0007; }
 	.Card:hover .Hover { opacity: 1; transform: none; }
 	.Quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 	.QuickItem { display: flex; align-items: center; gap: 14px; background: #ffffff10; border-radius: 6px; overflow: hidden; font-weight: 700; text-align: left; height: 64px; }
@@ -167,7 +168,7 @@
 	.Ctl.On { color: var(--Accent); }
 	.Ctl.On::after { content: ""; position: absolute; bottom: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--Accent); }
 	.Ctl .One { position: absolute; font-size: 9px; font-weight: 800; top: 9px; }
-	.Toggle { width: 38px; height: 38px; border-radius: 50%; background: var(--Text); color: #0b0c10; display: grid; place-items: center; }
+	.Toggle { width: 38px; height: 38px; border-radius: 50%; background: var(--Text); color: var(--OnAccent); display: grid; place-items: center; }
 	.Toggle:hover { transform: scale(1.06); }
 	.Seek { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 12px; color: var(--Muted); font-variant-numeric: tabular-nums; }
 	.Seek span { width: 44px; }
@@ -194,7 +195,7 @@
 	.QRow:hover .X { opacity: 1; }
 
 	/* --> Menus, dialogs, toasts <-- */
-	.Menu { position: fixed; z-index: 50; background: #282b35; border-radius: 6px; padding: 4px; min-width: 220px; box-shadow: 0 16px 40px #000a; font-size: 13.5px; }
+	.Menu { position: fixed; z-index: 50; background: var(--Hover); border-radius: 6px; padding: 4px; min-width: 220px; box-shadow: 0 16px 40px #000a; font-size: 13.5px; }
 	.Menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 3px; text-align: left; }
 	.Menu button:hover { background: #ffffff14; }
 	.Menu hr { border: 0; border-top: 1px solid #ffffff1a; margin: 4px 0; }
@@ -211,7 +212,7 @@
 	.EditCover span { position: absolute; inset: auto 0 0 0; background: #000a; font-size: 12px; text-align: center; padding: 6px; opacity: 0; }
 	.EditCover:hover span { opacity: 1; }
 	#Toasts { position: fixed; bottom: 108px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; }
-	.Toast { background: var(--Accent); color: #0b0c10; padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 8px 24px #0008; animation: In .2s; }
+	.Toast { background: var(--Accent); color: var(--OnAccent); padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 8px 24px #0008; animation: In .2s; }
 	.Toast.Bad { background: var(--Danger); }
 	@keyframes In { from { opacity: 0; transform: translateY(8px); } }
 
@@ -238,7 +239,7 @@
 		<nav class="Nav" id="Nav"></nav>
 		<div class="SideHead">Your library <button id="NewList" title="Create playlist"></button></div>
 		<div id="Lists"></div>
-		<div class="SideFoot"><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button></div>
+		<div class="SideFoot"><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button><button class="NavItem" id="StarfetchButton" title="Open Starfetch, the downloader"><img src="/ui/music-icon.png" style="width:22px;height:22px;filter:grayscale(1) brightness(1.6)" alt="">Open Starfetch</button></div>
 	</aside>
 	<main id="Main">
 		<div id="Top">
@@ -330,6 +331,24 @@ function Count(N, Word) {
 	return `${N.toLocaleString()} ${Word}${N === 1 ? "" : "s"}`;
 }
 
+// --> Themes (the same set as Starfetch Music on the phone) <--
+const Themes = {
+	Midnight: { Bg: "#0b0c10", Surface: "#16181f", Raised: "#1f222b", Hover: "#282b35", Line: "#2e323d", Muted: "#9aa1b2", Faint: "#6b7385", Accent: "#8fb4ff" },
+	Nova: { Bg: "#0e0a16", Surface: "#1a1426", Raised: "#251d35", Hover: "#2f2543", Line: "#362b4b", Muted: "#a99cc2", Faint: "#76698f", Accent: "#c29bff" },
+	Ocean: { Bg: "#07121a", Surface: "#0f1f2a", Raised: "#172b38", Hover: "#1e3646", Line: "#22394a", Muted: "#93afc2", Faint: "#5f7d90", Accent: "#4fd1e8" },
+	Forest: { Bg: "#0a120d", Surface: "#132018", Raised: "#1b2c21", Hover: "#22372a", Line: "#283d2f", Muted: "#9db8a5", Faint: "#6a8472", Accent: "#7ee08a" },
+	Sunset: { Bg: "#140c0a", Surface: "#221613", Raised: "#2e1e1a", Hover: "#3a2621", Line: "#412a24", Muted: "#c2a69c", Faint: "#8f7269", Accent: "#ffa066" },
+	Rose: { Bg: "#140a10", Surface: "#22131c", Raised: "#2e1a26", Hover: "#3a2130", Line: "#432636", Muted: "#c6a0b4", Faint: "#917080", Accent: "#ff7fb3" },
+	Black: { Bg: "#000000", Surface: "#0b0b0d", Raised: "#161619", Hover: "#202024", Line: "#26262c", Muted: "#9a9aa6", Faint: "#66666f", Accent: "#e6e6ea" },
+};
+let ThemeName = "Midnight";
+function ApplyTheme(Name) {
+	ThemeName = Themes[Name] ? Name : "Midnight";
+	const Colors = Themes[ThemeName];
+	for (const [Key, Value] of Object.entries(Colors)) document.documentElement.style.setProperty(`--${Key}`, Value);
+	document.documentElement.style.background = Colors.Bg;
+}
+
 // --> Talking to Starfetch <--
 async function Api(Path, Body) {
 	const Options = { headers: { "X-Token": Token } };
@@ -399,6 +418,7 @@ function Artists() {
 
 // --> Pages and history <--
 let Here = { Kind: "Home" };
+let Phones = [];
 const Past = [], Ahead = [];
 function Go(Place, Remember = true) {
 	if (Remember) {
@@ -504,7 +524,7 @@ function DrawHome(View) {
 		$("OpenSettings").onclick = () => Go({ Kind: "Settings" });
 		return;
 	}
-	View.innerHTML = `<div class="Page" style="background:linear-gradient(180deg,#2a2550 0,var(--Surface) 320px)">
+	View.innerHTML = `<div class="Page" style="background:linear-gradient(180deg,color-mix(in srgb,var(--Accent) 22%,var(--Surface)) 0,var(--Surface) 320px)">
 		<h1 style="font-size:32px;margin:8px 0 20px">${Hello}</h1>
 		<div class="Quick">${Quick.join("")}</div>
 		<div style="display:flex;gap:10px;margin-top:22px"><button class="Pill Primary" id="ShuffleAll">${Icon("Shuffle", 16).replace("<svg", "<svg style='display:inline;vertical-align:-3px;margin-right:6px'")}Shuffle all ${Count(Lib.Songs.length, "song")}</button></div>
@@ -519,7 +539,7 @@ function DrawHome(View) {
 function Hero(View, Options) {
 	const Box = document.createElement("div");
 	const Cover = Options.Song ? `<div class="Cover" style="${Cover2(Options.Song)}">${Options.Song.Art ? "" : Icon(Options.Icon || "Songs")}</div>` : `<div class="Cover${Options.Liked ? " Liked" : ""}">${Icon(Options.Icon || "Songs")}</div>`;
-	Box.innerHTML = `<div class="Hero" style="--Tint:${Options.Tint || "#3a3f55"}">${Cover}<div><div class="Kind">${Options.Kind}</div><h1>${Esc(Options.Title)}</h1><div class="Meta">${Options.Meta}</div></div></div>
+	Box.innerHTML = `<div class="Hero" style="--Tint:${Options.Tint || "color-mix(in srgb, var(--Accent) 30%, var(--Surface))"}">${Cover}<div><div class="Kind">${Options.Kind}</div><h1>${Esc(Options.Title)}</h1><div class="Meta">${Options.Meta}</div></div></div>
 		<div class="Actions"><button class="BigPlay" data-act="play" title="Play">${Icon("Play")}</button><button class="Ghost${Order.Shuffle ? " On" : ""}" data-act="shuffle" title="Shuffle">${Icon("Shuffle")}</button>${Options.Extra || ""}</div>`;
 	View.appendChild(Box);
 	Box.querySelector("[data-act=play]").onclick = () => Options.Songs.length && (Order.Shuffle ? ShuffleAll(Options.Songs) : PlayList(Options.Songs, 0));
@@ -628,7 +648,7 @@ function Sorted(Songs) {
 
 function DrawSongs(View) {
 	const Songs = Sorted(Lib.Songs);
-	Hero(View, { Kind: "Library", Title: "Songs", Meta: Meta(Songs), Songs, Tint: "#2b4a6b", Icon: "Songs" });
+	Hero(View, { Kind: "Library", Title: "Songs", Meta: Meta(Songs), Songs, Tint: "color-mix(in srgb, var(--Accent) 34%, var(--Surface))", Icon: "Songs" });
 	Table(View, Songs, { Sort: true, Empty: "No songs found yet. Check your music folders in Settings." });
 }
 
@@ -645,7 +665,7 @@ function DrawPlaylist(View) {
 		return;
 	}
 	const Songs = List.Songs.map(Id => Lib.ById.get(Id)).filter(Boolean);
-	const Box = Hero(View, { Kind: "Playlist", Title: List.Name, Meta: Meta(Songs), Songs, Song: Songs.find(Song => Song.Art), Tint: "#3d4f7a", Extra: `<button class="Ghost" data-act="more" title="More">${Icon("More")}</button>` });
+	const Box = Hero(View, { Kind: "Playlist", Title: List.Name, Meta: Meta(Songs), Songs, Song: Songs.find(Song => Song.Art), Tint: "color-mix(in srgb, var(--Accent) 30%, var(--Surface))", Extra: `<button class="Ghost" data-act="more" title="More">${Icon("More")}</button>` });
 	Box.querySelector("[data-act=more]").onclick = Event => PlaylistMenu(Event, List.Id);
 	Table(View, Songs, { List: List.Id, Empty: "This playlist is empty. Right-click a song and choose Add to playlist." });
 }
@@ -669,7 +689,7 @@ function DrawAlbum(View) {
 		return;
 	}
 	const Year = "";
-	Hero(View, { Kind: "Album", Title: Item.Name, Meta: `<b>${Esc(Item.Artist)}</b> · ${Meta(Item.Songs)}${Year}`, Songs: Item.Songs, Song: Item.Cover, Tint: "#4b3f6b", Icon: "Album" });
+	Hero(View, { Kind: "Album", Title: Item.Name, Meta: `<b>${Esc(Item.Artist)}</b> · ${Meta(Item.Songs)}${Year}`, Songs: Item.Songs, Song: Item.Cover, Tint: "color-mix(in srgb, var(--Accent) 26%, var(--Surface))", Icon: "Album" });
 	Table(View, Item.Songs, { NoAlbum: true, NoThumbs: true, Tracks: true });
 }
 
@@ -680,7 +700,7 @@ function DrawArtist(View) {
 		return;
 	}
 	const Songs = [...Item.Songs].sort((A, B) => A.Album.localeCompare(B.Album) || (A.Track || 999) - (B.Track || 999));
-	Hero(View, { Kind: "Artist", Title: Item.Name, Meta: Meta(Songs), Songs, Song: Item.Cover, Tint: "#5a3b4f", Icon: "Artist" });
+	Hero(View, { Kind: "Artist", Title: Item.Name, Meta: Meta(Songs), Songs, Song: Item.Cover, Tint: "color-mix(in srgb, var(--Accent) 38%, var(--Surface))", Icon: "Artist" });
 	const Their = Albums().filter(Album => Album.Songs.some(Song => Song.Artist.toLowerCase() === Item.Key));
 	Table(View, Songs, {});
 	if (Their.length) {
@@ -887,6 +907,8 @@ function SongMenu(Event, Song, Options = {}) {
 		"-",
 		{ Label: "Go to album", Run: () => Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() }) },
 		{ Label: "Go to artist", Run: () => Go({ Kind: "Artist", Key: Song.Artist.toLowerCase() }) },
+		...Phones.map(Phone => ({ Label: `Send to ${Phone.Name}`, Run: () => SendToPhone(Phone, [Song]) })),
+		...(Phones.length ? [] : [{ Label: "Send to your phone", Run: () => { Go({ Kind: "Settings" }); Toast("Pair your phone first", true); } }]),
 		{ Label: "Edit details", Run: () => EditSong(Song) },
 		{ Label: "Show in folder", Run: () => Api("/api/reveal", { Id: Song.Id }) },
 		"-",
@@ -906,6 +928,12 @@ function SongMenu(Event, Song, Options = {}) {
 	ShowMenu(Event, Items);
 }
 
+async function SendToPhone(Phone, Songs) {
+	// --> Note: the song waits in the phone's outbox; the phone picks it up within 30 seconds while Starfetch Music is open on it
+	await Api("/api/send", { Device: Phone.Id, Ids: Songs.map(Song => Song.Id) });
+	Toast(Songs.length === 1 ? `${Songs[0].Title} goes to ${Phone.Name} next time it syncs (open Starfetch Music on the phone)` : `${Count(Songs.length, "song")} go to ${Phone.Name} next time it syncs`);
+}
+
 async function MoveInList(ListId, Id, Step) {
 	const List = Lib.Playlists.find(Item => Item.Id === ListId);
 	const Order = [...List.Songs];
@@ -923,6 +951,7 @@ function PlaylistMenu(Event, ListId) {
 	ShowMenu(Event, [
 		{ Label: "Play", Run: () => Songs.length && PlayList(Songs, 0) },
 		{ Label: "Add to queue", Run: () => Songs.forEach(AddToQueue) },
+		...Phones.map(Phone => ({ Label: `Send all to ${Phone.Name}`, Run: () => SendToPhone(Phone, Songs) })),
 		"-",
 		{ Label: "Rename", Run: async () => {
 			const Name = await Ask("Rename playlist", "Name", List.Name);
@@ -947,7 +976,7 @@ async function DrawSettings(View) {
 	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Settings</h1><div id="SettingsBody" class="Empty">Loading…</div></div>`;
 	const Info = await Api("/api/settings");
 	if (Here.Kind !== "Settings") return;
-	const Devices = Info.Devices.map(Device => `<div class="FolderRow">${Icon("Phone", 20)}<div class="Path"><b>${Esc(Device.Name)}</b><div style="color:var(--Muted);font-size:12.5px">${Device.LastSync ? "Last synced " + new Date(Device.LastSync * 1000).toLocaleString() : "Paired, not synced yet"}</div></div><button class="Pill Danger" data-unpair="${Device.Id}">Unpair</button></div>`).join("");
+	const Devices = Info.Devices.map(Device => `<div class="FolderRow">${Icon("Phone", 20)}<div class="Path"><b>${Esc(Device.Name)}</b><div style="color:var(--Muted);font-size:12.5px">${Device.LastSync ? "Last synced " + new Date(Device.LastSync * 1000).toLocaleString() : "Paired, not synced yet"}${Device.Pending ? ` · ${Count(Device.Pending, "song")} waiting to be sent` : ""}</div></div><button class="Pill Danger" data-unpair="${Device.Id}">Unpair</button></div>`).join("");
 	const Pairing = Info.Code ? `<div class="Code">${Info.Code.slice(0, 3)} ${Info.Code.slice(3)}</div><ol class="Steps"><li>On your phone, open <b>Starfetch Music → Settings → Sync with your PC</b>.</li><li>Tap <b>Pair with PC</b>, pick <b>${Esc(Info.PcName)}</b> and type this code.</li><li>The code works once, for the next ${Math.ceil(Info.CodeLeft / 60)} minutes.</li></ol>` : `<button class="Pill Primary" id="Pair">Pair a phone</button>`;
 	$("SettingsBody").className = "";
 	$("SettingsBody").innerHTML = `
@@ -956,10 +985,14 @@ async function DrawSettings(View) {
 			${Info.SyncProblem ? `<p style="color:var(--Danger)">${Esc(Info.SyncProblem)}</p>` : ""}
 			${Info.SyncNote ? `<p style="color:var(--Accent)">${Esc(Info.SyncNote)}…</p>` : ""}
 			${Devices}
+			${Info.Devices.length ? `<label style="display:flex;align-items:flex-start;gap:10px;margin:14px 0 4px;cursor:pointer"><input type="checkbox" id="AllSongs" ${Info.AllSongs ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent);margin-top:2px"><span><b>Copy every song</b><br><span style="color:var(--Muted);font-size:13px">Off: only songs you send go across (right-click a song → Send to your phone, or Send to PC in the phone app). Likes, playlists and edits still sync either way.</span></span></label>` : ""}
 			<div style="margin-top:14px">${Pairing}</div>
 			${Info.Addresses.length ? `<p style="margin-top:14px;font-size:12.5px">If your phone can't find this PC, type its address: <b>${Info.Addresses.map(Esc).join("</b> or <b>")}</b></p>` : ""}
 			<p style="margin-top:6px;font-size:12.5px">If Windows asks whether Starfetch may use the network, allow it on <b>Private networks</b>, or your phone won't find this PC.</p>
 			<div class="Field" style="margin-top:6px"><span style="color:var(--Muted);font-size:13px">This PC's name</span><input id="PcName" value="${Esc(Info.PcName)}"><button class="Pill" id="SaveName">Save</button></div>
+		</div>
+		<div class="Section"><h3>Theme</h3><p>Colors for Starfetch Music on this PC. The phone app has the same themes in its settings.</p>
+			<div style="display:flex;flex-wrap:wrap;gap:12px">${Object.entries(Themes).map(([Name, Colors]) => `<button data-theme="${Name}" title="${Name}" style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;color:${Name === ThemeName ? "var(--Text)" : "var(--Muted)"}"><span style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,${Colors.Surface} 50%,${Colors.Accent} 50%);box-shadow:0 0 0 ${Name === ThemeName ? "3px var(--Accent)" : "1px var(--Line)"}"></span>${Name}</button>`).join("")}</div>
 		</div>
 		<div class="Section"><h3>Discord</h3><p>While a song plays, your Discord profile shows <b>Listening to Local Files</b> with the song name and artist (paused songs aren't shown). Starfetch talks to the Discord app on this PC, nothing is sent anywhere else.</p>
 			<label style="display:flex;align-items:center;gap:10px;margin:6px 0 12px;cursor:pointer"><input type="checkbox" id="DiscordOn" ${Info.Discord.On ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent)">Show what I'm listening to on Discord</label>
@@ -983,6 +1016,11 @@ async function DrawSettings(View) {
 		await Api("/api/unpair", { Id: Button.dataset.unpair });
 		Render(true);
 	});
+	View.querySelectorAll("[data-theme]").forEach(Button => Button.onclick = async () => {
+		ApplyTheme(Button.dataset.theme);
+		await Api("/api/theme", { Theme: ThemeName });
+		Render(true);
+	});
 	const SaveDiscord = async () => {
 		await Api("/api/discord", { On: $("DiscordOn").checked, AppId: $("DiscordId").value });
 		Presence();
@@ -991,6 +1029,11 @@ async function DrawSettings(View) {
 	};
 	$("SaveDiscord").onclick = SaveDiscord;
 	$("DiscordOn").onchange = SaveDiscord;
+	const Every = $("AllSongs");
+	if (Every) Every.onchange = async () => {
+		await Api("/api/allsongs", { On: Every.checked });
+		Toast(Every.checked ? "Every song will be copied at the next sync" : "Only songs you send will be copied");
+	};
 	$("SaveName").onclick = async () => {
 		await Api("/api/rename-pc", { Name: $("PcName").value });
 		Toast("Saved");
@@ -1205,6 +1248,10 @@ $("QueueButton").onclick = () => {
 $("CloseQueue").onclick = () => $("QueueButton").click();
 $("SyncPill").onclick = () => Go({ Kind: "Settings" });
 $("SettingsButton").onclick = () => Go({ Kind: "Settings" });
+$("StarfetchButton").onclick = () => {
+	Api("/api/open-starfetch", {});
+	Toast("Opening Starfetch…");
+};
 $("GearIcon").innerHTML = Icon("Settings");
 
 function Toggle() {
@@ -1401,6 +1448,7 @@ async function Watch() {
 		$("ScanNote").textContent = Info.Scanning ? (Info.ScanNote || "Looking for songs…") : "";
 		if (Info.Revision !== Lib.Revision) await LoadLibrary();
 		const Settings = await Api("/api/settings");
+		Phones = Settings.Devices;
 		const Busy = !!Settings.SyncNote;
 		const Paired = Settings.Devices.length;
 		const Latest = Math.max(0, ...Settings.Devices.map(Device => Device.LastSync || 0));
@@ -1420,6 +1468,11 @@ function Ago(Seconds) {
 
 // --> Start <--
 (async () => {
+	try {
+		const Info = await Api("/api/settings");
+		ApplyTheme(Info.Theme);
+		Phones = Info.Devices;
+	} catch {}
 	PaintVolume();
 	await LoadLibrary();
 	await Restore();

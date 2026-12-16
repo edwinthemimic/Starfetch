@@ -103,6 +103,49 @@ public final class Sync {
 		return Store(Where).getString("PcName", "your PC");
 	}
 
+	public static boolean AllSongs(Context Where) {
+		return Store(Where).getBoolean("AllSongs", true);
+	}
+
+	public static void SetAllSongs(Context Where, boolean On) {
+		// --> Note: shared with the PC through the agreed lists, so it changes there too at the next sync
+		Store(Where).edit().putBoolean("AllSongs", On).apply();
+		Changed();
+	}
+
+	public static void SendToPc(Context Where, Song Item) {
+		// --> Note: puts the song in this phone's outbox and syncs straight away; with "copy every song" off, only outbox songs go across
+		SharedPreferences Saved = Store(Where);
+		try {
+			JSONArray Outbox = new JSONArray(Saved.getString("Outbox", "[]"));
+			if (!SyncClient.Strings(Outbox).contains(Item.Path)) Outbox.put(Item.Path);
+			Saved.edit().putString("Outbox", Outbox.toString()).apply();
+		} catch (Exception Error) {
+			Saved.edit().putString("Outbox", new JSONArray().put(Item.Path).toString()).apply();
+		}
+
+		Start(Where);
+	}
+
+	public static void Poll(Context Where) {
+		// --> Note: while the music app is open, asks the PC every 30 seconds whether it sent songs; if it did, syncs to fetch them
+		if (!Paired(Where) || Busy || !OnWifi(Where)) return;
+
+		Context App = Where.getApplicationContext();
+		SharedPreferences Saved = Store(App);
+		String Host = Saved.getString("Host", "");
+		int Port = Saved.getInt("Port", SyncClient.Port);
+		String Token = Saved.getString("Token", "");
+		new Thread(() -> {
+			try {
+				SyncClient.Answer Reply = SyncClient.Json(Host, Port, "/sync/hello", Token, null);
+				if (Reply.Code == 200 && Reply.Json().optInt("Pending", 0) > 0) Main.post(() -> Start(App));
+			} catch (Exception Quiet) {
+				// --> Note: the PC isn't reachable right now; the next check tries again
+			}
+		}, "sync-poll").start();
+	}
+
 	public static long LastSync(Context Where) {
 		return Store(Where).getLong("LastSync", 0);
 	}
@@ -267,7 +310,13 @@ public final class Sync {
 			Mine.put(new JSONObject().put("Fp", Entry.Fp).put("Size", Entry.Size).put("Name", new File(Entry.Song.Path).getName()).put("Title", Entry.Song.Title).put("Artist", Entry.Song.Artist));
 		}
 
-		Reply = SyncClient.Json(Host, Port, "/sync/songs", Token, new JSONObject().put("Songs", Mine));
+		JSONArray Outbox = new JSONArray();
+		for (String Path : SyncClient.Strings(new JSONArray(Saved.getString("Outbox", "[]")))) {
+			String Fp = FpOf.get(Path);
+			if (Fp != null) Outbox.put(Fp);
+		}
+
+		Reply = SyncClient.Json(Host, Port, "/sync/songs", Token, new JSONObject().put("Songs", Mine).put("Outbox", Outbox));
 		Check(App, Reply);
 		JSONObject Plan = Reply.Json();
 		List<String> Send = SyncClient.Strings(Plan.optJSONArray("Send"));
@@ -300,6 +349,8 @@ public final class Sync {
 			Moved[0] = Before + Entry.Size;
 		}
 
+		// --> Note: everything in the outbox is now on the PC (it asked for the songs it lacked)
+		Saved.edit().putString("Outbox", "[]").apply();
 		List<String> Arrived = new ArrayList<>();
 		File Folder = Downloads.Folder();
 		Folder.mkdirs();
@@ -479,6 +530,7 @@ public final class Sync {
 		}
 
 		Book.put("Edits", Fixes);
+		Book.put("AllSongs", AllSongs(App));
 		return Book;
 	}
 
@@ -545,6 +597,7 @@ public final class Sync {
 		}
 
 		Edits.ReplaceAll(Fixes);
+		Store(App).edit().putBoolean("AllSongs", Book.optBoolean("AllSongs", true)).apply();
 	}
 
 	private static List<String> Paths(JSONArray Fps, Map<String, String> PathOf) {

@@ -58,9 +58,10 @@ import java.util.regex.Pattern;
 
 public class MusicActivity extends Activity implements Player.Listener, Downloads.Listener {
 	// --> Config <--
-	private static final int Bg = Look.Bg;
-	private static final int Muted = Look.Muted;
-	private static final int Accent = Look.Accent;
+	private static int Bg = Look.Bg;
+	private static int Muted = Look.Muted;
+	private static int Accent = Look.Accent;
+	private static boolean ReopenSettings;
 	private static final int PermissionCode = 51;
 	private static final Pattern LinkPattern = Pattern.compile("https?://\\S+");
 	private static final String[] TabNames = { "Home", "Search", "Your library", "Add" };
@@ -88,6 +89,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private String PendingLink;
 	private MediaWatcher Watcher;
 	private final Runnable Ticker = this::Tick;
+	private final Runnable PollTask = this::PollSync;
 	private final Runnable Reload = this::LoadLibrary;
 	private int PageColor = Bg;
 	private int Motion;
@@ -164,6 +166,11 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	@Override
 	protected void onCreate(Bundle Saved) {
 		super.onCreate(Saved);
+		// --> Note: the chosen theme sets every color before anything is drawn
+		Look.UseTheme(this);
+		Bg = Look.Bg;
+		Muted = Look.Muted;
+		Accent = Look.Accent;
 		getWindow().setStatusBarColor(Bg);
 		getWindow().setNavigationBarColor(Bg);
 		Music = Player.Get(this);
@@ -192,6 +199,13 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		ShowTab(PendingLink != null ? 3 : 0);
 		if (HasPermission()) LoadLibrary();
 		else AskPermission();
+		if (ReopenSettings) {
+			// --> Note: after picking a theme the screen is rebuilt in the new colors; Settings opens again where you were
+			ReopenSettings = false;
+			Motion = 0;
+			Stack.add(BuildSettings());
+			ShowContent();
+		}
 	}
 
 	@Override
@@ -218,6 +232,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		// --> Note: paired with a PC: sync by itself on Wi-Fi, at most every ten minutes
 		if (HasPermission()) Sync.MaybeAuto(this);
 		SyncSeen = Sync.Revision;
+		Main.removeCallbacks(PollTask);
+		Main.postDelayed(PollTask, 30000);
 		ShownSong = -1;
 		RefreshPlayer();
 		Main.post(Ticker);
@@ -231,6 +247,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Remix.Unwatch(RemixWatcher);
 		Sync.Unwatch(SyncWatcher);
 		Main.removeCallbacks(Ticker);
+		Main.removeCallbacks(PollTask);
 		Resumed = false;
 		Content.removeCallbacks(Frame);
 		super.onPause();
@@ -364,7 +381,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	// --> Tabs and pages <--
 	private View BuildNav() {
 		NavBar = new LinearLayout(this);
-		NavBar.setBackgroundColor(0xFF0E1015);
+		NavBar.setBackgroundColor(Look.Mix(Look.Bg, Look.Surface, 0.35f));
 		NavBar.setPadding(0, Dp(8), 0, Dp(8));
 		for (int Index = 0; Index < TabNames.length; Index++) {
 			int Which = Index;
@@ -805,7 +822,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		LinearLayout Head = new LinearLayout(this);
 		Head.setOrientation(LinearLayout.VERTICAL);
 		Head.setPadding(0, 0, 0, Dp(8));
-		Head.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xFF2E313B, Bg }));
+		Head.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { Look.Mix(Look.Surface, Accent, 0.22f), Bg }));
 
 		LinearLayout Bar = new LinearLayout(this);
 		Bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -978,7 +995,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Box.setSingleLine(true);
 		Box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
 		Box.setTextColor(Bg);
-		Box.setHintTextColor(0xFF555B69);
+		Box.setHintTextColor(Look.Faint);
 		Box.setTextSize(15);
 		Box.setTypeface(Look.Font(this, 600));
 		Box.setBackground(Look.Round(Color.WHITE, Dp(8)));
@@ -1400,6 +1417,13 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Sheet Menu = new Sheet(this).Header(Item, R.drawable.ic_note, Item.Title, Item.Artist + " · " + Item.Album);
 		Menu.Add(Liked ? R.drawable.ic_heart : R.drawable.ic_heart_outline, Liked ? "Remove from Liked songs" : "Add to Liked songs", () -> ToggleLike(Item));
 		Menu.Add(R.drawable.ic_playlist_add, "Add to playlist", () -> PickPlaylist(Collections.singletonList(Item)));
+		if (Sync.Paired(this) && Item.Id >= 0) {
+			Menu.Add(R.drawable.ic_download, "Send to " + Sync.PcName(this), () -> {
+				Sync.SendToPc(this, Item);
+				Toast.makeText(this, "Sending " + Item.Title + " to " + Sync.PcName(this) + "…", Toast.LENGTH_SHORT).show();
+			});
+		}
+
 		Menu.Add(R.drawable.ic_queue, "Play next", () -> {
 			Music.PlayNext(Collections.singletonList(Item));
 			Toast.makeText(this, "Playing next", Toast.LENGTH_SHORT).show();
@@ -2639,6 +2663,15 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Box.addView(Toggle("Previous restarts the song first", "Off: Previous always goes to the song before. On: it rewinds a song that's past 3 seconds, and a second press goes back", Music.RestartFirst, On -> Music.SetRestartFirst(On)));
 		Page.addView(Box);
 
+		Page.addView(Heading("Theme"));
+		android.widget.HorizontalScrollView Swatches = new android.widget.HorizontalScrollView(this);
+		Swatches.setHorizontalScrollBarEnabled(false);
+		LinearLayout Row = new LinearLayout(this);
+		Row.setPadding(Dp(14), Dp(10), Dp(14), Dp(4));
+		for (String Name : Look.ThemeNames) Row.addView(Swatch(Name));
+		Swatches.addView(Row);
+		Page.addView(Swatches);
+
 		Page.addView(Heading("Library"));
 		LinearLayout Shelf = Group();
 		LinearLayout HiddenRow = new LinearLayout(this);
@@ -3052,6 +3085,14 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	}
 
 	// --> Sync with the PC <--
+	private void PollSync() {
+		// --> Note: songs sent from the PC arrive within 30 seconds while this screen is open
+		if (!Resumed) return;
+
+		if (HasPermission()) Sync.Poll(this);
+		Main.postDelayed(PollTask, 30000);
+	}
+
 	private void RefreshSync() {
 		// --> Note: when sync changed songs or lists, the library is read again so it all shows up
 		if (Sync.Revision != SyncSeen && !Sync.Busy) {
@@ -3126,6 +3167,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		});
 		Buttons.addView(Forget);
 		SyncArea.addView(Buttons);
+		SyncArea.addView(Toggle("Copy every song", "Off: only songs you send go across (Send to PC in a song's menu, or Send to your phone on the PC). Likes, playlists and edits still sync.", Sync.AllSongs(this), On -> Sync.SetAllSongs(this, On)));
 		TextView Note = Look.Text(this, "Syncs by itself when you open Starfetch Music on Wi-Fi. Starfetch Music has to be open on the PC. Songs from the PC are saved in Download/Starfetch/Music.", 12.5f, Look.Faint, 450);
 		Note.setPadding(0, Dp(12), 0, 0);
 		SyncArea.addView(Note);
@@ -3230,6 +3272,35 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		return Box;
 	}
 
+	private View Swatch(String Name) {
+		// --> Note: a circle in the theme's surface color ringed with its accent; picking one redraws the app in it
+		int[] Colors = Look.ThemeOf(Name);
+		boolean On = Name.equals(Look.Theme);
+		LinearLayout Box = new LinearLayout(this);
+		Box.setOrientation(LinearLayout.VERTICAL);
+		Box.setGravity(Gravity.CENTER_HORIZONTAL);
+		Box.setPadding(Dp(6), 0, Dp(6), 0);
+		View Dot = new View(this);
+		GradientDrawable Fill = new GradientDrawable();
+		Fill.setShape(GradientDrawable.OVAL);
+		Fill.setColor(Colors[1]);
+		Fill.setStroke(Dp(On ? 5 : 4), On ? Color.WHITE : Colors[6]);
+		Dot.setBackground(Fill);
+		Box.addView(Dot, new LinearLayout.LayoutParams(Dp(48), Dp(48)));
+		TextView Label = Look.Text(this, Name, 12.5f, On ? Color.WHITE : Muted, On ? 700 : 500);
+		Label.setPadding(0, Dp(6), 0, 0);
+		Box.addView(Label);
+		Look.Press(Box);
+		Box.setOnClickListener(Target -> {
+			if (Name.equals(Look.Theme)) return;
+
+			Look.SetTheme(this, Name);
+			ReopenSettings = true;
+			recreate();
+		});
+		return Box;
+	}
+
 	private LinearLayout Fact(String Label, String Value) {
 		LinearLayout Row = new LinearLayout(this);
 		Row.setPadding(0, Dp(12), 0, 0);
@@ -3286,7 +3357,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		android.widget.Switch Switch = new android.widget.Switch(this);
 		Switch.setChecked(On);
 		Switch.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-		Switch.setTrackTintList(new ColorStateList(new int[][] { { android.R.attr.state_checked }, {} }, new int[] { Accent, 0xFF3A3F4C }));
+		Switch.setTrackTintList(new ColorStateList(new int[][] { { android.R.attr.state_checked }, {} }, new int[] { Accent, Look.Line }));
 		Switch.setOnCheckedChangeListener((Button, Checked) -> Then.Set(Checked));
 		Row.addView(Switch);
 		return Row;

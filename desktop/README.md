@@ -39,6 +39,8 @@ A music player for your PC that opens in its own window, with its own **Starfetc
 - Plays the songs in your Music folder and Starfetch's download folder; add more folders in Settings.
 - Songs, albums, artists, liked songs, playlists, search, a queue, shuffle and repeat, editing song details and covers, and the keyboard's media keys.
 - **Sync with your phone:** pair Starfetch Music on Android once with a 6-digit code (Settings → Pair a phone), and songs, liked songs, playlists, edited details and removed songs stay the same on both. It runs over your own Wi-Fi only, whenever both are open. Songs from the phone are saved in `Music\Starfetch`.
+- **Send one song:** right-click → Send to your phone. Turn off **Copy every song** in Settings to only copy the songs you send.
+- **Themes:** Midnight, Nova, Ocean, Forest, Sunset, Rose and Black, the same as on the phone.
 - **Discord:** shows "Listening to Local Files" with the song and artist on your Discord profile while a song plays (Settings → Discord, with a free Discord application ID).
 - If Windows asks whether Starfetch may use the network, allow it on **Private networks** so the phone can find the PC.
 

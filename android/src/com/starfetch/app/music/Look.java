@@ -24,17 +24,61 @@ import com.starfetch.app.R;
 
 public final class Look {
 	// --> Colors <--
-	public static final int Bg = 0xFF0B0C10;
-	public static final int Surface = 0xFF16181F;
-	public static final int Raised = 0xFF1F222B;
-	public static final int Line = 0xFF2E323D;
-	public static final int Muted = 0xFF9AA1B2;
-	public static final int Faint = 0xFF6B7385;
-	public static final int Accent = 0xFF8FB4FF;
+	// --> Note: these follow the chosen theme, so they're set when the music screen opens rather than fixed
+	public static int Bg = 0xFF0B0C10;
+	public static int Surface = 0xFF16181F;
+	public static int Raised = 0xFF1F222B;
+	public static int Line = 0xFF2E323D;
+	public static int Muted = 0xFF9AA1B2;
+	public static int Faint = 0xFF6B7385;
+	public static int Accent = 0xFF8FB4FF;
 	public static final int Danger = 0xFFFF7A85;
 	public static final int Good = 0xFF6FE3A1;
 	public static final int[] Brand = { 0xFF5AD1FF, 0xFF8F6BFF };
 	public static final int[] LikedColors = { 0xFF4A2BD6, 0xFF8FD3FF };
+
+	// --> Themes (the same set as Starfetch Music on the PC) <--
+	public static final String[] ThemeNames = { "Midnight", "Nova", "Ocean", "Forest", "Sunset", "Rose", "Black" };
+	// --> Note: per theme: background, surface, raised, line, muted text, faint text, accent
+	static final int[][] ThemeColors = {
+			{ 0xFF0B0C10, 0xFF16181F, 0xFF1F222B, 0xFF2E323D, 0xFF9AA1B2, 0xFF6B7385, 0xFF8FB4FF },
+			{ 0xFF0E0A16, 0xFF1A1426, 0xFF251D35, 0xFF362B4B, 0xFFA99CC2, 0xFF76698F, 0xFFC29BFF },
+			{ 0xFF07121A, 0xFF0F1F2A, 0xFF172B38, 0xFF22394A, 0xFF93AFC2, 0xFF5F7D90, 0xFF4FD1E8 },
+			{ 0xFF0A120D, 0xFF132018, 0xFF1B2C21, 0xFF283D2F, 0xFF9DB8A5, 0xFF6A8472, 0xFF7EE08A },
+			{ 0xFF140C0A, 0xFF221613, 0xFF2E1E1A, 0xFF412A24, 0xFFC2A69C, 0xFF8F7269, 0xFFFFA066 },
+			{ 0xFF140A10, 0xFF22131C, 0xFF2E1A26, 0xFF432636, 0xFFC6A0B4, 0xFF917080, 0xFFFF7FB3 },
+			{ 0xFF000000, 0xFF0B0B0D, 0xFF161619, 0xFF26262C, 0xFF9A9AA6, 0xFF66666F, 0xFFE6E6EA },
+	};
+	public static String Theme = "Midnight";
+
+	public static void UseTheme(Context Where) {
+		Apply(Where.getSharedPreferences("look", Context.MODE_PRIVATE).getString("Theme", "Midnight"));
+	}
+
+	public static void SetTheme(Context Where, String Name) {
+		Where.getSharedPreferences("look", Context.MODE_PRIVATE).edit().putString("Theme", Name).apply();
+		Apply(Name);
+	}
+
+	public static int[] ThemeOf(String Name) {
+		for (int Index = 0; Index < ThemeNames.length; Index++) {
+			if (ThemeNames[Index].equals(Name)) return ThemeColors[Index];
+		}
+
+		return ThemeColors[0];
+	}
+
+	static void Apply(String Name) {
+		int[] Colors = ThemeOf(Name);
+		Theme = Colors == ThemeColors[0] && !"Midnight".equals(Name) ? "Midnight" : Name;
+		Bg = Colors[0];
+		Surface = Colors[1];
+		Raised = Colors[2];
+		Line = Colors[3];
+		Muted = Colors[4];
+		Faint = Colors[5];
+		Accent = Colors[6];
+	}
 
 	// --> Motion <--
 	// --> Note: the same easing curves Android's own Material motion uses: quick to start, long gentle landing

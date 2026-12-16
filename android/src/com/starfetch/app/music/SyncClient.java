@@ -298,6 +298,7 @@ public final class SyncClient {
 		}
 
 		Out.put("Edits", Edits);
+		Out.put("AllSongs", Fresh.optBoolean("AllSongs", true));
 		return Out;
 	}
 

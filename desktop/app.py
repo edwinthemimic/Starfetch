@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.11.0"
+AppVersion = "1.12.0"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -5562,6 +5562,9 @@ def MergeBooks(Local, Remote, Base):
 			Edits[Fp] = Fix
 
 	Out["Edits"] = Edits
+	# --> Note: "copy every song" is shared too; a change on either side wins, like everything else
+	Mine, Theirs = Local.get("AllSongs", True), Remote.get("AllSongs", True)
+	Out["AllSongs"] = bool(MergeValue(Theirs, Mine, Base.get("AllSongs", True), First=False) if Base else Theirs)
 	return Out
 
 
@@ -5589,6 +5592,7 @@ def Carry(Fresh, Base, Present):
 		if Fp not in Present and Fp not in Out["Edits"]:
 			Out["Edits"][Fp] = Fix
 
+	Out["AllSongs"] = Fresh.get("AllSongs", True)
 	return Out
 
 
@@ -5684,6 +5688,7 @@ class MusicSync:
 				"Hidden": [FpOf[Path] for Path in Lib.Hidden if Path in FpOf],
 				"Playlists": [{"Id": Item["Id"], "Name": Item["Name"], "Songs": [FpOf[Path] for Path in Item["Paths"] if Path in FpOf]} for Item in Lib.Lists],
 				"Edits": {FpOf[Path]: Fix for Path, Fix in Lib.Edits.items() if Path in FpOf},
+				"AllSongs": bool(Lib.Setup.get("SyncAllSongs", True)),
 			}
 
 		return Carry(Fresh, Base, Present)
@@ -5696,6 +5701,8 @@ class MusicSync:
 			Lib.Hidden = [PathOf[Fp] for Fp in Book["Hidden"] if Fp in PathOf]
 			Lib.Lists = [{"Id": Item["Id"], "Name": Item["Name"], "Paths": [PathOf[Fp] for Fp in Item["Songs"] if Fp in PathOf]} for Item in Book["Playlists"]]
 			Lib.Edits = {PathOf[Fp]: Fix for Fp, Fix in Book["Edits"].items() if Fp in PathOf}
+			Lib.Setup["SyncAllSongs"] = bool(Book.get("AllSongs", True))
+			Lib.SaveSetup()
 			Lib.SaveLists()
 
 	def Merge(self, DeviceId, Device, Theirs, TheirBase):
@@ -5715,17 +5722,29 @@ class MusicSync:
 
 		return Merged
 
-	def SongList(self, Theirs, Hidden):
-		# --> Note: works out which songs the phone should send and which the PC should offer, skipping removed ones both ways
+	def SongList(self, Device, Theirs, TheirOutbox):
+		# --> Note: works out which songs the phone should send and which the PC should offer, skipping removed ones both ways.
+		# --> Note: With "copy every song" off, only songs someone chose to send go across
 		Lib = self.Library
+		Book = Device.get("Base") or {}
+		Every = bool(Book.get("AllSongs", True))
 		PathOf = Lib.FpMap()
-		Skip = set(Hidden)
+		Skip = set(Book.get("Hidden", []))
 		TheirFps = {Item["Fp"] for Item in Theirs}
-		Send = [Item["Fp"] for Item in Theirs if Item["Fp"] not in PathOf and Item["Fp"] not in Skip]
+		Wanted = set(TheirOutbox or [])
+		with Lib.Lock:
+			Outbox = [Fp for Fp in Device.get("Outbox", []) if Fp not in TheirFps and Fp in PathOf]
+			Device["Outbox"] = Outbox
+			Lib.SaveSync()
+
+		Chosen = set(Outbox)
+		Send = [Item["Fp"] for Item in Theirs if Item["Fp"] not in PathOf and (Item["Fp"] in Wanted or (Every and Item["Fp"] not in Skip))]
 		Offer = []
 		Songs = {Song["Id"]: Song for Song in Lib.Songs()}
 		for Fp, Path in PathOf.items():
-			if Fp in TheirFps or Fp in Skip or not os.path.isfile(Path):
+			if Fp in TheirFps or not os.path.isfile(Path):
+				continue
+			if Fp not in Chosen and (not Every or Fp in Skip):
 				continue
 
 			Song = Songs.get(SongId(Path))
@@ -5734,7 +5753,33 @@ class MusicSync:
 
 			Offer.append({"Fp": Fp, "Size": os.path.getsize(Path), "Name": os.path.basename(Path), "Title": Song["Title"], "Artist": Song["Artist"]})
 
+		with Lib.Lock:
+			Device["Offered"] = [Item["Fp"] for Item in Offer if Item["Fp"] in Chosen]
+
 		return Send, Offer
+
+	def SendTo(self, DeviceId, Ids):
+		# --> Note: "Send to phone": the songs wait in that phone's outbox until it next syncs (it checks every 30 seconds while open)
+		Lib = self.Library
+		Count = 0
+		with Lib.Lock:
+			Device = Lib.Sync["Devices"].get(DeviceId)
+			if not Device:
+				return 0
+
+			Outbox = Device.setdefault("Outbox", [])
+			for Id in Ids:
+				Path = Lib.PathOf(Id)
+				Fp = Lib.Fp(Path) if Path else None
+				if Fp and Fp not in Outbox:
+					Outbox.append(Fp)
+					Count += 1
+
+			Lib.SaveCache()
+			Lib.SaveSync()
+			Lib.Changed()
+
+		return Count
 
 	def Receive(self, Fp, Name, Size, Stream):
 		# --> Note: a song from the phone is written next to the others in Music\Starfetch, checked, then added to the library
@@ -5788,6 +5833,8 @@ class MusicSync:
 			self.ApplyBook(Device["Base"], PathOf)
 
 		with Lib.Lock:
+			Delivered = set(Device.pop("Offered", []))
+			Device["Outbox"] = [Fp for Fp in Device.get("Outbox", []) if Fp not in Delivered]
 			Device["LastSync"] = int(time.time())
 			Device["Known"] = sorted(PathOf)
 			Lib.SaveSync()
@@ -5868,7 +5915,7 @@ class SyncHandler(http.server.BaseHTTPRequestHandler):
 			return
 
 		if Path == "/sync/hello":
-			self.Reply(200, {"Name": Sync.Library.Sync["PcName"], "Id": Sync.Library.Sync["PcId"], "Version": AppVersion})
+			self.Reply(200, {"Name": Sync.Library.Sync["PcName"], "Id": Sync.Library.Sync["PcId"], "Version": AppVersion, "Pending": len(Device.get("Outbox", []))})
 		elif Path.startswith("/sync/song/"):
 			Fp = Path.rsplit("/", 1)[1]
 			File = Sync.Library.FpMap().get(Fp)
@@ -5953,7 +6000,7 @@ class SyncHandler(http.server.BaseHTTPRequestHandler):
 				# --> Note: the phone keeps this fingerprint of the agreed state and sends it back next time, so both sides know they start from the same one
 				self.Reply(200, {"Book": Merged, "Hash": BookHash(Merged)})
 			elif Path == "/sync/songs":
-				Send, Offer = Sync.SongList(Asked.get("Songs") or [], (Device.get("Base") or {}).get("Hidden", []))
+				Send, Offer = Sync.SongList(Device, Asked.get("Songs") or [], Asked.get("Outbox") or [])
 				Have = {Sha for Sha in Asked.get("Covers") or [] if Sync.Library.CoverFile(Sha)}
 				self.Reply(200, {"Send": Send, "Offer": Offer, "Covers": sorted(Have)})
 			elif Path == "/sync/done":
@@ -6236,11 +6283,11 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			self.Reply(200, {"Songs": Lib.Songs(Hidden=True)})
 		elif Path == "/api/settings":
 			Sync = MusicHandler.Sync
-			Devices = [{"Id": Key, "Name": Value["Name"], "LastSync": Value.get("LastSync", 0)} for Key, Value in Lib.Sync["Devices"].items()]
+			Devices = [{"Id": Key, "Name": Value["Name"], "LastSync": Value.get("LastSync", 0), "Pending": len(Value.get("Outbox", []))} for Key, Value in Lib.Sync["Devices"].items()]
 			self.Reply(200, {
 				"Folders": Lib.Setup.get("Folders", []), "SyncFolder": Lib.SyncFolder(), "Version": AppVersion, "PcName": Lib.Sync["PcName"],
 				"Devices": Devices, "Code": Sync.Code if Sync.Code and time.time() < Sync.CodeUntil else None, "CodeLeft": max(0, int(Sync.CodeUntil - time.time())),
-				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(),
+				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(), "AllSongs": bool(Lib.Setup.get("SyncAllSongs", True)), "Theme": Lib.Setup.get("Theme", "Midnight"),
 				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Status": MusicHandler.Discord.Status},
 			})
 		elif Path == "/api/player":
@@ -6330,6 +6377,14 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 		elif Path == "/api/player":
 			Lib.Player = Asked
 			WriteJson(MusicPath("player.json"), Asked)
+		elif Path == "/api/send":
+			Result["Count"] = MusicHandler.Sync.SendTo(Asked.get("Device"), Asked.get("Ids") or [])
+		elif Path == "/api/allsongs":
+			Lib.Setup["SyncAllSongs"] = bool(Asked.get("On"))
+			Lib.SaveSetup()
+		elif Path == "/api/theme":
+			Lib.Setup["Theme"] = str(Asked.get("Theme") or "Midnight")[:40]
+			Lib.SaveSetup()
 		elif Path == "/api/presence":
 			Song = next((Item for Item in Lib.Songs() if Item["Id"] == Asked.get("Id")), None) if Asked.get("Id") else None
 			MusicHandler.Discord.Show(Song, bool(Asked.get("Playing")), float(Asked.get("At") or 0), float(Asked.get("Length") or 0))
@@ -6426,7 +6481,14 @@ def MakeMusicShortcuts(Force=False):
 		return False
 
 	Marker = os.path.join(DataDir, "music-shortcuts.txt")
-	if os.path.exists(Marker) and not Force:
+	try:
+		with open(Marker) as File:
+			Made = File.read().strip()
+	except OSError:
+		Made = ""
+
+	# --> Note: made again once by 1.12, which adds the Starfetch shortcut next to Starfetch Music's
+	if Made and ParseVersion(Made) >= ParseVersion("1.12.0") and not Force:
 		return True
 
 	Program, Args = MusicCommand()
@@ -6435,9 +6497,13 @@ def MakeMusicShortcuts(Force=False):
 		"foreach ($Place in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) { "
 		"$Link = $Shell.CreateShortcut((Join-Path $Place 'Starfetch Music.lnk')); "
 		"$Link.TargetPath = $env:SF_TARGET; $Link.Arguments = $env:SF_ARGS; $Link.WorkingDirectory = $env:SF_DIR; "
-		"if ($env:SF_ICON) { $Link.IconLocation = $env:SF_ICON }; $Link.Description = 'Starfetch Music'; $Link.Save() }"
+		"if ($env:SF_ICON) { $Link.IconLocation = $env:SF_ICON }; $Link.Description = 'Starfetch Music'; $Link.Save(); "
+		"if ($env:SF_MAIN) { $Main = $Shell.CreateShortcut((Join-Path $Place 'Starfetch.lnk')); "
+		"$Main.TargetPath = $env:SF_MAIN; $Main.Arguments = $env:SF_MAINARGS; $Main.WorkingDirectory = $env:SF_DIR; $Main.Description = 'Starfetch'; $Main.Save() } }"
 	)
-	Env = dict(os.environ, SF_TARGET=Program, SF_ARGS=Args, SF_DIR=os.path.dirname(Program), SF_ICON=MusicIconPath() or "")
+	# --> Note: Starfetch gets the same pair of shortcuts, so both apps are in the Start menu and on the desktop side by side
+	Main, MainArgs = (sys.executable, "") if getattr(sys, "frozen", False) else (Program, f'"{os.path.join(SourceDir, "app.py")}"')
+	Env = dict(os.environ, SF_TARGET=Program, SF_ARGS=Args, SF_DIR=os.path.dirname(Program), SF_ICON=MusicIconPath() or "", SF_MAIN=Main, SF_MAINARGS=MainArgs)
 	try:
 		Result = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", Script], env=Env, capture_output=True, timeout=60, creationflags=NoWindow())
 		if Result.returncode == 0:
@@ -6482,6 +6548,13 @@ def SetWindowIcon(Title, Icon):
 
 def MusicMain():
 	FixStreams()
+	# --> Note: the launcher's "did this update start?" marker is cleared right away here; Starfetch and Starfetch Music share it, and opening both
+	# --> Note: within a moment of each other could otherwise look like a failed update and roll it back
+	try:
+		os.remove(BootMarkerPath)
+	except OSError:
+		pass
+
 	# --> Note: if Starfetch Music is already open, that window comes to the front instead of a second copy opening
 	try:
 		Opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

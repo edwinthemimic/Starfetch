@@ -1,5 +1,17 @@
 # Starfetch changes
 
+## 1.12.0
+- Send single songs: right-click a song (or a playlist) in Starfetch Music → Send to your phone. It arrives within 30 seconds while Starfetch Music is open on the phone.
+- New sync switch, Copy every song: turn it off and only songs you send go across. Likes, playlists and edits still sync. The switch is shared with the phone.
+- Themes for Starfetch Music: Midnight, Nova, Ocean, Forest, Sunset, Rose and Black (Settings → Theme).
+- Starfetch now gets its own Start menu and desktop shortcut next to Starfetch Music's, and Starfetch Music has an Open Starfetch button in its sidebar.
+- Fixed: opening Starfetch and Starfetch Music at nearly the same moment could make Starfetch think an update failed and go back a version.
+
+## 1.18.0 (Android)
+- Send to PC: in any song's menu (when paired), sends just that song to your PC straight away.
+- Copy every song switch in Settings → Sync with your PC: off means only songs you send go across (shared with the PC). Songs sent from the PC arrive within 30 seconds while Starfetch Music is open.
+- Themes: Midnight, Nova, Ocean, Forest, Sunset, Rose and Black, in Settings → Theme (the same set as on the PC).
+
 ## 1.11.0
 - Starfetch Music shows what you're listening to on Discord: "Listening to Local Files" with the song name, artist and a progress bar, cleared while paused. Turn it on in Starfetch Music → Settings → Discord (it needs a free Discord application ID; the steps are on that page). It talks only to the Discord app on your PC.
 

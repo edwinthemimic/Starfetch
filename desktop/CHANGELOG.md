@@ -1,5 +1,8 @@
 # Starfetch changes
 
+## 1.12.8
+- Discord, Use my own covers: when Litterbox is down (it answers "HTTP Error 500"), Starfetch tries once more and then uploads the cover to Uguu instead, another free temporary host (files deleted after 3 hours). Upload problems now name the host and what went wrong.
+
 ## 1.12.7
 - Fixed: Restart now (in Starfetch Music and on Starfetch's Updates page), Open Starfetch and the Starfetch Music button could crash Starfetch.exe with "Failed to execute script 'launcher'" ("Failed to resolve Python.Runtime.Loader.Initialize"). The new copy borrowed the closing copy's temporary files, which were deleted as it closed. Each copy now unpacks its own.
 

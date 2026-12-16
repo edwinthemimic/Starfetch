@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.7"
+AppVersion = "1.12.8"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -6155,11 +6155,8 @@ class DiscordPresence:
 
 			def Upload():
 				try:
-					Url = UploadPicture(SmallJpeg(Picture, self.Library.Ffmpeg))
-					if not Url:
-						raise ValueError("Litterbox didn't send back a link")
-
-					self.Uploads[Sha] = {"Url": Url, "Until": time.time() + 60 * 3600}
+					Url, Keep = UploadPicture(SmallJpeg(Picture, self.Library.Ffmpeg))
+					self.Uploads[Sha] = {"Url": Url, "Until": time.time() + Keep}
 					WriteJson(MusicPath("discord-uploads.json"), self.Uploads)
 					self.UploadErrors.pop(Sha, None)
 				except Exception as Error:
@@ -6361,6 +6358,8 @@ class DiscordPresence:
 
 
 LitterboxApi = "https://litterbox.catbox.moe/resources/internals/api.php"
+# --> Note: the backup when Litterbox is down; Uguu deletes files after 3 hours
+UguuApi = "https://uguu.se/upload.php?output=text"
 
 
 def SmallJpeg(Path, Ffmpeg):
@@ -6377,26 +6376,52 @@ def SmallJpeg(Path, Ffmpeg):
 	return Target if os.path.isfile(Target) and os.path.getsize(Target) > 0 else Path
 
 
-def UploadPicture(Path):
-	# --> Note: a plain multipart upload to Litterbox; the answer is the picture's link (kept for 72 hours)
+def PostPicture(Api, Fields, FileField, Data, Host):
+	# --> Note: a plain multipart upload; the answer is the picture's link
 	Boundary = uuid.uuid4().hex
+	Parts = []
+	for Name, Value in Fields:
+		Parts.append(f"--{Boundary}\r\nContent-Disposition: form-data; name=\"{Name}\"\r\n\r\n{Value}\r\n".encode("utf-8"))
+
+	Parts.append(f"--{Boundary}\r\nContent-Disposition: form-data; name=\"{FileField}\"; filename=\"cover.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".encode("utf-8") + Data + b"\r\n")
+	Parts.append(f"--{Boundary}--\r\n".encode("utf-8"))
+	Request = urllib.request.Request(Api, data=b"".join(Parts), method="POST", headers={"Content-Type": f"multipart/form-data; boundary={Boundary}", "User-Agent": f"{AppName}/{AppVersion}"})
+	try:
+		with urllib.request.urlopen(Request, timeout=30) as Response:
+			Answer = Response.read().decode("utf-8", "replace").strip()
+	except urllib.error.HTTPError as Error:
+		raise ValueError(f"{Host} is having problems (error {Error.code})")
+	except Exception as Error:
+		raise ValueError(f"couldn't reach {Host} ({CleanError(str(Error))})")
+
+	Answer = Answer.splitlines()[0].strip() if Answer else ""
+	if not Answer.startswith("https://"):
+		raise ValueError(f"{Host} answered: {Answer[:120] or 'nothing'}")
+
+	return Answer
+
+
+def UploadPicture(Path):
+	# --> Note: Litterbox first (links last 72 hours, reused for 60), tried twice, then Uguu (3 hours, reused for 2.5); returns the link and how long to reuse it
 	with open(Path, "rb") as File:
 		Data = File.read()
 
-	Parts = []
-	for Name, Value in (("reqtype", "fileupload"), ("time", "72h")):
-		Parts.append(f"--{Boundary}\r\nContent-Disposition: form-data; name=\"{Name}\"\r\n\r\n{Value}\r\n".encode("utf-8"))
+	Problems = []
+	for Attempt in range(2):
+		try:
+			return PostPicture(LitterboxApi, (("reqtype", "fileupload"), ("time", "72h")), "fileToUpload", Data, "Litterbox"), 60 * 3600
+		except ValueError as Error:
+			if Attempt:
+				Problems.append(str(Error))
+			else:
+				time.sleep(2)
 
-	Parts.append(f"--{Boundary}\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"cover.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".encode("utf-8") + Data + b"\r\n")
-	Parts.append(f"--{Boundary}--\r\n".encode("utf-8"))
-	Request = urllib.request.Request(LitterboxApi, data=b"".join(Parts), method="POST", headers={"Content-Type": f"multipart/form-data; boundary={Boundary}", "User-Agent": f"{AppName}/{AppVersion}"})
-	with urllib.request.urlopen(Request, timeout=30) as Response:
-		Answer = Response.read().decode("utf-8", "replace").strip()
+	try:
+		return PostPicture(UguuApi, (), "files[]", Data, "Uguu"), int(2.5 * 3600)
+	except ValueError as Error:
+		Problems.append(str(Error))
 
-	if not Answer.startswith("https://"):
-		raise ValueError(f"Litterbox answered: {Answer[:120] or 'nothing'}")
-
-	return Answer
+	raise ValueError("; ".join(Problems))
 
 
 def PickCover(Results, Title, Artist, Album):

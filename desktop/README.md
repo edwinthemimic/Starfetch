@@ -10,7 +10,7 @@ A clean desktop app for [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste links,
 
 ## Updating
 
-Build once with Build.bat. After that, Starfetch updates itself from GitHub (github.com/acecriticemail-ai/Starfetch): a little after it opens, and every few hours, it downloads and installs any newer version, which switches in with **Switch now** on the Updates page or on the next start. Turn off "Install automatically" there to only be told about new versions.
+Build once with Build.bat. After that, Starfetch updates itself from GitHub (github.com/edwinthemimic/Starfetch): a little after it opens, and every few hours, it downloads and installs any newer version, which switches in with **Switch now** on the Updates page or on the next start. Turn off "Install automatically" there to only be told about new versions.
 
 You can still update by hand: when you get a newer `Starfetch.zip`, just download it: the **Updates** page finds it in your Downloads, shows what's new, and installs it with one click, switching over without closing the app (frames in the GIF maker are cleared when it switches). No rebuilding. If an update ever fails to start, Starfetch goes back to the previous version by itself, and Updates has a "Go back" button too. The rare update that needs new built-in parts says so, and then you run Build.bat once.
 

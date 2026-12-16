@@ -31,9 +31,11 @@ import java.security.MessageDigest;
 public final class Updater {
 	// --> Config <--
 	// --> Note: the same file the desktop app reads; its "Android" part names the newest APK
-	private static final String Feed = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/updates/latest.json";
+	private static final String Feed = "https://raw.githubusercontent.com/edwinthemimic/Starfetch/updates/latest.json";
 	private static final long Every = 6L * 3600 * 1000;
-	private static final String Home = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/";
+	private static final String Home = "https://raw.githubusercontent.com/edwinthemimic/Starfetch/";
+	// --> Note: the address before Starfetch moved on GitHub, which still forwards there
+	private static final String OldHome = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/";
 
 	// --> State <--
 	private static volatile boolean Busy;
@@ -63,7 +65,8 @@ public final class Updater {
 				}
 
 				// --> Note: only downloads from Starfetch's own repository; Android itself then refuses any APK not signed with Starfetch's key
-				if (!Android.optString("Url", "").startsWith(Home)) throw new IllegalStateException("the update link doesn't point at Starfetch's GitHub");
+				String Link = Android.optString("Url", "");
+				if (!Link.startsWith(Home) && !Link.startsWith(OldHome)) throw new IllegalStateException("the update link doesn't point at Starfetch's GitHub");
 				String Wanted = Android.optString("Sha256", "").toLowerCase();
 				if (!(Ready.isFile() && Wanted.equals(Sha256(Ready)))) {
 					if (Manual) Say(App, "Downloading Starfetch " + Name + "…");

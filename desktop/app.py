@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.5"
+AppVersion = "1.12.6"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -99,10 +99,11 @@ LoadedApp = sys.modules.get("app")
 HotLoaded = __name__ == "app" and LoadedApp is not None and getattr(LoadedApp, "__dict__", None) is not globals()
 PackagePattern = re.compile(r"^starfetch.*\.zip$", re.I)
 # --> Note: new versions are published on GitHub; this small file says which is newest and where to get it
-UpdateFeed = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/updates/latest.json"
+UpdateFeed = "https://raw.githubusercontent.com/edwinthemimic/Starfetch/updates/latest.json"
 OnlineUpdates = True
 OnlineCheckEvery = 6 * 3600
-UpdateHost = "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/"
+# --> Note: Starfetch moved from acecriticemail-ai to edwinthemimic on GitHub; links at either address are trusted
+UpdateHost = ("https://raw.githubusercontent.com/edwinthemimic/Starfetch/", "https://raw.githubusercontent.com/acecriticemail-ai/Starfetch/")
 # --> Note: Starfetch's public signing key; only packages signed with the matching private key (kept offline) are installed
 PackageKey = (int("D53C9088CFEC0C9A4C4E7237117150C618524299A33035720566D448C890EF5B1861850226D441A09900CCC268D26EABF4A8506115F39D89CC019A3020C8DC355FEADA2617089A96192622A50B25D06CDC9757115B3C8EFC3BC521A76BAC56FB57280145358ECC2741CF700F22490887AC494C9DE43671842FE9BA920102FD90BC2BC9230A3F184B85C046DA13826D1D688471A3170D24E02B7C7C77893233D1015C48CE9B3D2687613211169B01B119E2A4E9EE7FB96EEC825320F6DE8781E3E1CCB7BF9E357E74A761C3DD7460C3D6162506436650ECBF22BFCAE7713CBD7DFC04DC0A5F155BDB8FBEF981629B447707E506B2C4CE477DA7F0687F75EB7D26FC46FB7AA5EB1EB43AB1CA0CE55530FB8C0A1963BE0CB020E9707AA7FE13E392B4084E425F175492798CF9AD83D8FFB121A1C3AC6F8AC87245BEA4AC51B0E9773727F015134B68D69E91D8B0A186290B9906070BECC12D6CFA31D97BCEA1B8BE880E287BCA065FC83C3D3E405E01B449A5F6EA2D276E7F67660BDDDC8D68D565", 16), 65537)
 YtDlpSumsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS"
@@ -6073,6 +6074,9 @@ class DiscordPresence:
 		self.Covers = ReadJson(MusicPath("discord-covers-2.json"), {})
 		self.Looking = set()
 		self.Uploads = ReadJson(MusicPath("discord-uploads.json"), {})
+		# --> Note: what happened to the playing song's cover, shown under the Discord status in Settings
+		self.CoverNote = ""
+		self.UploadErrors = {}
 		self.Wake = threading.Event()
 		threading.Thread(target=self.Loop, daemon=True).start()
 
@@ -6082,6 +6086,7 @@ class DiscordPresence:
 
 	def Show(self, Song, Playing, At, Length):
 		# --> Note: called by the window whenever a song starts, pauses, resumes or jumps; paused clears the status, like Spotify
+		self.Last = (Song, Playing, At, Length, time.time())
 		if not Song or not Playing:
 			self.Want = None
 		else:
@@ -6105,6 +6110,9 @@ class DiscordPresence:
 				Activity["_Find"] = (Title, Artist, Song.get("Album") or "")
 			if self.OwnCoversOn() and Song.get("Art"):
 				Activity["_Own"] = Song["Id"]
+			elif self.OwnCoversOn():
+				self.CoverNote = "This song has no cover of its own, so Apple's cover (or the icon) is used."
+
 
 			self.Want = Activity
 
@@ -6121,28 +6129,41 @@ class DiscordPresence:
 		# --> Note: because Discord only shows pictures from the web. Only the picture goes up; links expire after 3 days and are made again
 		Picture = self.Library.ArtFile(Id)
 		if not Picture:
+			self.CoverNote = "Couldn't read this song's cover."
 			return ""
 
 		try:
 			Sha = FileSha(Picture)
-		except OSError:
+		except OSError as Error:
+			self.CoverNote = f"Couldn't read this song's cover ({CleanError(str(Error))})."
 			return ""
 
 		Kept = self.Uploads.get(Sha) or {}
 		if Kept.get("Url") and Kept.get("Until", 0) > time.time():
+			self.CoverNote = "Showing your own cover."
 			return Kept["Url"]
 
+		# --> Note: after a failed upload, wait a minute before trying that picture again
+		Failed = self.UploadErrors.get(Sha)
+		if Failed and Failed[0] > time.time():
+			self.CoverNote = f"Uploading the cover failed: {Failed[1]}"
+			return ""
+
+		self.CoverNote = "Uploading your cover…"
 		if Sha not in self.Looking:
 			self.Looking.add(Sha)
 
 			def Upload():
 				try:
-					Url = UploadPicture(Picture)
-					if Url:
-						self.Uploads[Sha] = {"Url": Url, "Until": time.time() + 60 * 3600}
-						WriteJson(MusicPath("discord-uploads.json"), self.Uploads)
-				except Exception:
-					pass
+					Url = UploadPicture(SmallJpeg(Picture, self.Library.Ffmpeg))
+					if not Url:
+						raise ValueError("Litterbox didn't send back a link")
+
+					self.Uploads[Sha] = {"Url": Url, "Until": time.time() + 60 * 3600}
+					WriteJson(MusicPath("discord-uploads.json"), self.Uploads)
+					self.UploadErrors.pop(Sha, None)
+				except Exception as Error:
+					self.UploadErrors[Sha] = (time.time() + 60, CleanError(str(Error)) or "unknown error")
 				finally:
 					self.Looking.discard(Sha)
 					self.Wake.set()
@@ -6198,8 +6219,15 @@ class DiscordPresence:
 		return Found
 
 	def Refresh(self):
+		# --> Note: builds the playing song's status again, so switching covers on or off shows on Discord straight away
 		self.Refused = ""
 		self.Sent = "unset"
+		Last = getattr(self, "Last", None)
+		if Last:
+			Song, Playing, At, Length, When = Last
+			self.Show(Song, Playing, At + (time.time() - When if Playing else 0), Length)
+			return
+
 		self.Wake.set()
 
 	# --> The pipe <--
@@ -6335,6 +6363,20 @@ class DiscordPresence:
 LitterboxApi = "https://litterbox.catbox.moe/resources/internals/api.php"
 
 
+def SmallJpeg(Path, Ffmpeg):
+	# --> Note: a 512-pixel JPEG copy for uploading, so big or PNG/WebP covers you picked go up small and in the format they're named as
+	Target = MusicPath("discord-upload.jpg")
+	try:
+		if os.path.exists(Target):
+			os.remove(Target)
+
+		subprocess.run([Ffmpeg, "-nostdin", "-v", "error", "-y", "-i", Path, "-frames:v", "1", "-vf", "scale='min(512,iw)':-2", "-q:v", "3", Target], capture_output=True, timeout=30, creationflags=NoWindow())
+	except Exception:
+		pass
+
+	return Target if os.path.isfile(Target) and os.path.getsize(Target) > 0 else Path
+
+
 def UploadPicture(Path):
 	# --> Note: a plain multipart upload to Litterbox; the answer is the picture's link (kept for 72 hours)
 	Boundary = uuid.uuid4().hex
@@ -6351,7 +6393,10 @@ def UploadPicture(Path):
 	with urllib.request.urlopen(Request, timeout=30) as Response:
 		Answer = Response.read().decode("utf-8", "replace").strip()
 
-	return Answer if Answer.startswith("https://") else ""
+	if not Answer.startswith("https://"):
+		raise ValueError(f"Litterbox answered: {Answer[:120] or 'nothing'}")
+
+	return Answer
 
 
 def PickCover(Results, Title, Artist, Album):
@@ -6495,6 +6540,9 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			self.Reply(200, {"Revision": Lib.Revision, "Scanning": Lib.Scanning, "ScanNote": Lib.ScanNote})
 		elif Path == "/api/hidden":
 			self.Reply(200, {"Songs": Lib.Songs(Hidden=True)})
+		elif Path == "/api/discordstatus":
+			Discord = MusicHandler.Discord
+			Result.update({"Status": Discord.Status, "CoverNote": Discord.CoverNote if Discord.OwnCoversOn() else ""})
 		elif Path == "/api/settings":
 			Sync = MusicHandler.Sync
 			Devices = [{"Id": Key, "Name": Value["Name"], "LastSync": Value.get("LastSync", 0), "Pending": len(Value.get("Outbox", []))} for Key, Value in Lib.Sync["Devices"].items()]
@@ -6502,7 +6550,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 				"Folders": Lib.Setup.get("Folders", []), "SyncFolder": Lib.SyncFolder(), "Version": AppVersion, "PcName": Lib.Sync["PcName"],
 				"Devices": Devices, "Code": Sync.Code if Sync.Code and time.time() < Sync.CodeUntil else None, "CodeLeft": max(0, int(Sync.CodeUntil - time.time())),
 				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(), "Window": bool(MusicHandler.Window), "AllSongs": bool(Lib.Setup.get("SyncAllSongs", True)), "Theme": Lib.Setup.get("Theme", "Midnight"),
-				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Covers": MusicHandler.Discord.CoversOn(), "OwnCovers": MusicHandler.Discord.OwnCoversOn(), "Status": MusicHandler.Discord.Status},
+				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Covers": MusicHandler.Discord.CoversOn(), "OwnCovers": MusicHandler.Discord.OwnCoversOn(), "Status": MusicHandler.Discord.Status, "CoverNote": MusicHandler.Discord.CoverNote if MusicHandler.Discord.OwnCoversOn() else ""},
 			})
 		elif Path == "/api/player":
 			self.Reply(200, Lib.Player)

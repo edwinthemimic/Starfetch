@@ -1036,6 +1036,16 @@ $("NewList").innerHTML = Icon("Plus", 20);
 $("NewList").onclick = () => NewPlaylist();
 
 // --> Settings <--
+function ShowDiscordState(State) {
+	const Status = $("DiscordStatus");
+	const Cover = $("DiscordCover");
+	if (!Status || !Cover) return;
+	Status.textContent = State.Status || "";
+	Status.style.color = /Connected/.test(State.Status) ? "var(--Good)" : "var(--Muted)";
+	Cover.textContent = State.CoverNote ? "Cover: " + State.CoverNote : "";
+	Cover.style.color = /failed|Couldn't/.test(State.CoverNote || "") ? "var(--Danger)" : "var(--Muted)";
+}
+
 async function DrawSettings(View) {
 	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Settings</h1><div id="SettingsBody" class="Empty">Loading…</div></div>`;
 	const Info = await Api("/api/settings");
@@ -1062,6 +1072,7 @@ async function DrawSettings(View) {
 			<label style="display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="DiscordOwn" ${Info.Discord.OwnCovers ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent);margin-top:2px"><span>Use my own covers${Tip("Shows your exact cover. Only the picture is uploaded to Litterbox (a free image host); the link expires after 3 days.")}</span></label>
 			<div class="Field"><span style="color:var(--Muted);font-size:13px">Application ID</span><input id="DiscordId" value="${Esc(Info.Discord.AppId)}" placeholder="18 or 19 digits" style="width:220px"><button class="Pill Primary" id="SaveDiscord">Save</button></div>
 			<p id="DiscordStatus" style="margin-top:10px;color:${/Connected/.test(Info.Discord.Status) ? "var(--Good)" : "var(--Muted)"}">${Esc(Info.Discord.Status)}</p>
+			<p id="DiscordCover" style="margin-top:4px;font-size:12.5px"></p>
 			${Info.Discord.AppId ? "" : `<ol class="Steps"><li>At <b>discord.com/developers/applications</b>, make a <b>New Application</b> called <b>Local Files</b>.</li><li>Copy its <b>Application ID</b> here and press Save.</li><li>In Discord, turn on <b>Activity Privacy → Share your detected activities</b>.</li></ol>`}
 		</div>
 		<div class="Section"><h3>Music folders${Tip("Songs in these folders and their subfolders.")}</h3>
@@ -1095,6 +1106,14 @@ async function DrawSettings(View) {
 	$("DiscordOn").onchange = SaveDiscord;
 	$("DiscordCovers").onchange = SaveDiscord;
 	$("DiscordOwn").onchange = SaveDiscord;
+	ShowDiscordState(Info.Discord);
+	clearInterval(window.DiscordTimer);
+	window.DiscordTimer = setInterval(async () => {
+		if (!$("DiscordStatus")) return clearInterval(window.DiscordTimer);
+		try {
+			ShowDiscordState(await Api("/api/discordstatus"));
+		} catch (Error) {}
+	}, 2000);
 	const Every = $("AllSongs");
 	if (Every) Every.onchange = async () => {
 		await Api("/api/allsongs", { On: Every.checked });

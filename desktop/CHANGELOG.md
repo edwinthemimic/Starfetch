@@ -1,10 +1,15 @@
 # Starfetch changes
 
-## 1.12.5
-- Fixed: when Starfetch runs from Run.bat, Restart now (and the Starfetch / Starfetch Music shortcuts) kept reopening the old version even after an update installed. They now always start the newest installed version. The shortcuts are remade the first time 1.12.5 opens.
+## 1.12.6
+- Updates now come from Starfetch's new home on GitHub (github.com/edwinthemimic/Starfetch); links at the old address keep working.
+- Fixed: when Starfetch runs from Run.bat, Restart now (and the Starfetch / Starfetch Music shortcuts) kept reopening the old version even after an update installed. They now always start the newest installed version. The shortcuts are remade the first time this version opens.
 - Settings explanations are shorter, with the details behind small "i" buttons.
+- Discord: with Use my own covers on, Settings now shows live what happened to the playing song's cover (uploading, showing, or why the upload failed).
+- Fixed: turning on Use my own covers (or Show the song's cover) only took effect from the next song. It now changes the playing song's status right away.
+- Covers you picked yourself are uploaded as a small JPEG (512 pixels), not the original file, so big or PNG/WebP pictures go up reliably.
 
-## 1.18.2 (Android)
+## 1.18.3 (Android)
+- Updates now come from Starfetch's new home on GitHub (github.com/edwinthemimic/Starfetch); links at the old address keep working.
 - Settings, Remix and Add music texts are shorter, with the details behind small "i" buttons.
 
 ## 1.12.4

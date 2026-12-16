@@ -81,6 +81,10 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private FrameLayout LyricsFull;
 	private final List<View> Stack = new ArrayList<>();
 	private final List<BaseAdapter> LiveAdapters = new ArrayList<>();
+	// --> Note: songs picked for a group action (long-press a song to start), by file path, in the order they were picked
+	final java.util.LinkedHashMap<String, Song> Picked = new java.util.LinkedHashMap<>();
+	private LinearLayout PickBar;
+	private TextView PickCount;
 	private int Tab;
 	private int Shelf;
 	private boolean Newest = true;
@@ -182,6 +186,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Column.setOrientation(LinearLayout.VERTICAL);
 		Content = new FrameLayout(this);
 		Column.addView(Content, new LinearLayout.LayoutParams(-1, 0, 1));
+		Column.addView(BuildPickBar());
 		Column.addView(BuildMini());
 		Column.addView(BuildNav());
 		Root.addView(Column, new FrameLayout.LayoutParams(-1, -1));
@@ -261,6 +266,11 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 	@Override
 	public void onBackPressed() {
+		if (!Picked.isEmpty() && NowView.getVisibility() != View.VISIBLE) {
+			ClearPicks();
+			return;
+		}
+
 		if (LyricsFull.getVisibility() == View.VISIBLE) {
 			ShowLyricsFull(false);
 			return;
@@ -432,6 +442,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		int Way = Motion;
 		Motion = 0;
 		LiveAdapters.clear();
+		Picked.clear();
+		if (PickBar != null) PickBar.setVisibility(View.GONE);
 		View Old = Content.getChildCount() > 0 ? Content.getChildAt(Content.getChildCount() - 1) : null;
 		if (Way == 0) {
 			Content.removeAllViews();
@@ -1271,6 +1283,10 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			notifyDataSetChanged();
 		}
 
+		List<Entry> Rows() {
+			return Items;
+		}
+
 		@Override
 		public int getCount() {
 			return Items.size();
@@ -1326,6 +1342,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		final TextView Sub;
 		final ImageView Liked;
 		final ImageView More;
+		final ImageView Check;
 
 		RowView(MusicActivity Owner) {
 			super(Owner);
@@ -1360,6 +1377,12 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			addView(Liked, new LinearLayout.LayoutParams(Owner.Dp(16), Owner.Dp(16)));
 			More = Look.Icon(Owner, R.drawable.ic_more, 20, Muted);
 			addView(More);
+			Check = new ImageView(Owner);
+			Check.setPadding(Owner.Dp(3), Owner.Dp(3), Owner.Dp(3), Owner.Dp(3));
+			LinearLayout.LayoutParams CheckPlace = new LinearLayout.LayoutParams(Owner.Dp(24), Owner.Dp(24));
+			CheckPlace.leftMargin = Owner.Dp(10);
+			CheckPlace.rightMargin = Owner.Dp(12);
+			addView(Check, CheckPlace);
 		}
 
 		void Fill(Entry Row) {
@@ -1395,16 +1418,33 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			}
 
 			Liked.setVisibility(IsSong && Owner.Lists.IsLiked(Row.Item.Path) ? VISIBLE : GONE);
-			More.setVisibility(VISIBLE);
+			// --> Note: while picking, songs show a tick circle instead of the menu button, and picked ones are tinted
+			boolean Picking = IsSong && !Owner.Picked.isEmpty();
+			boolean Chosen = Picking && Owner.Picked.containsKey(Row.Item.Path);
+			Check.setVisibility(Picking ? VISIBLE : GONE);
+			if (Picking) {
+				GradientDrawable Ring = new GradientDrawable();
+				Ring.setShape(GradientDrawable.OVAL);
+				if (Chosen) Ring.setColor(Accent);
+				else Ring.setStroke(Owner.Dp(2), Muted);
+				Check.setBackground(Ring);
+				Check.setImageResource(Chosen ? R.drawable.ic_check : 0);
+				Check.setImageTintList(ColorStateList.valueOf(Look.Bg));
+			}
+
+			setBackground(Chosen ? Look.Round((Accent & 0x00FFFFFF) | 0x26000000, Owner.Dp(8)) : null);
+			More.setVisibility(Picking ? GONE : VISIBLE);
 			More.setOnClickListener(Target -> {
 				if (IsSong) Owner.SongMenu(Row.Item, Row.From);
 				else Owner.SourceMenu(Row.Opens);
 			});
 			setOnClickListener(Target -> {
-				if (Row.Open != null) Row.Open.run();
+				if (IsSong && !Owner.Picked.isEmpty()) Owner.TogglePick(Row.Item);
+				else if (Row.Open != null) Row.Open.run();
 			});
 			setOnLongClickListener(Target -> {
-				if (IsSong) Owner.SongMenu(Row.Item, Row.From);
+				// --> Note: long-press a song to start picking several; albums, artists and playlists still open their menu
+				if (IsSong) Owner.TogglePick(Row.Item);
 				else Owner.SourceMenu(Row.Opens);
 				return true;
 			});
@@ -1961,6 +2001,113 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	}
 
 	// --> Mini player <--
+	// --> Picking several songs <--
+	private View BuildPickBar() {
+		PickBar = new LinearLayout(this);
+		PickBar.setGravity(Gravity.CENTER_VERTICAL);
+		PickBar.setPadding(Dp(6), Dp(6), Dp(10), Dp(6));
+		PickBar.setBackgroundColor(Look.Raised);
+		ImageView Close = Look.Icon(this, R.drawable.ic_close, 22, Color.WHITE);
+		Close.setPadding(Dp(10), Dp(10), Dp(10), Dp(10));
+		Look.Press(Close);
+		Close.setContentDescription("Stop picking");
+		Close.setOnClickListener(Target -> ClearPicks());
+		PickBar.addView(Close);
+		PickCount = Look.Text(this, "", 16, Color.WHITE, 700);
+		PickCount.setPadding(Dp(6), 0, 0, 0);
+		PickBar.addView(PickCount, new LinearLayout.LayoutParams(0, -2, 1));
+		TextView All = Look.Button(this, "All", 0, false);
+		All.setOnClickListener(Target -> PickAll());
+		PickBar.addView(All);
+		PickBar.addView(Look.Gap(this, 8, 1));
+		TextView Actions = Look.Button(this, "Actions", R.drawable.ic_more, true);
+		Actions.setOnClickListener(Target -> PickMenu());
+		PickBar.addView(Actions);
+		PickBar.setVisibility(View.GONE);
+		return PickBar;
+	}
+
+	void TogglePick(Song Item) {
+		if (Picked.remove(Item.Path) == null) Picked.put(Item.Path, Item);
+		ShowPicks();
+	}
+
+	private void ClearPicks() {
+		Picked.clear();
+		ShowPicks();
+	}
+
+	private void PickAll() {
+		// --> Note: every song on the page you're looking at
+		for (BaseAdapter Adapter : LiveAdapters) {
+			if (!(Adapter instanceof RowAdapter)) continue;
+
+			for (Entry Row : ((RowAdapter) Adapter).Rows()) {
+				if (Row.Item != null) Picked.put(Row.Item.Path, Row.Item);
+			}
+		}
+
+		ShowPicks();
+	}
+
+	private void ShowPicks() {
+		PickBar.setVisibility(Picked.isEmpty() ? View.GONE : View.VISIBLE);
+		PickCount.setText(Count(Picked.size()) + " picked");
+		RefreshLists();
+	}
+
+	private void PickMenu() {
+		List<Song> Items = new ArrayList<>(Picked.values());
+		if (Items.isEmpty()) return;
+
+		Sheet Menu = new Sheet(this).Header(Items.get(0), R.drawable.ic_note, Count(Items.size()), "Picked songs");
+		Menu.Add(R.drawable.ic_play, "Play", () -> {
+			Music.PlayList(Items, 0, false);
+			ClearPicks();
+		});
+		Menu.Add(R.drawable.ic_shuffle, "Shuffle play", () -> {
+			Music.PlayList(Items, 0, true);
+			ClearPicks();
+		});
+		Menu.Add(R.drawable.ic_queue, "Play next", () -> {
+			Music.PlayNext(Items);
+			Toast.makeText(this, "Playing next", Toast.LENGTH_SHORT).show();
+			ClearPicks();
+		});
+		Menu.Add(R.drawable.ic_queue, "Add to queue", () -> {
+			Music.AddToQueue(Items);
+			Toast.makeText(this, "Added to queue", Toast.LENGTH_SHORT).show();
+			ClearPicks();
+		});
+		Menu.Add(R.drawable.ic_playlist_add, "Add to playlist", () -> PickPlaylist(Items));
+		boolean AllLiked = true;
+		for (Song Item : Items) AllLiked &= Lists.IsLiked(Item.Path);
+		boolean Unlike = AllLiked;
+		Menu.Add(Unlike ? R.drawable.ic_heart_outline : R.drawable.ic_heart, Unlike ? "Remove from Liked songs" : "Add to Liked songs", () -> {
+			for (Song Item : Items) {
+				if (Lists.IsLiked(Item.Path) == Unlike) Lists.ToggleLike(Item.Path);
+			}
+
+			Toast.makeText(this, Unlike ? "Removed from Liked songs" : "Added to Liked songs", Toast.LENGTH_SHORT).show();
+			ClearPicks();
+		});
+		if (Sync.Paired(this)) {
+			Menu.Add(R.drawable.ic_download, "Send to " + Sync.PcName(this), () -> {
+				for (Song Item : Items) {
+					if (Item.Id >= 0) Sync.SendToPc(this, Item);
+				}
+
+				Toast.makeText(this, "Sending " + Count(Items.size()) + " to " + Sync.PcName(this) + "…", Toast.LENGTH_SHORT).show();
+				ClearPicks();
+			});
+		}
+
+		Menu.Add(R.drawable.ic_edit, "Edit info and cover", () -> EditSongs(Items, true));
+		Menu.Add(R.drawable.ic_hide, "Remove from library", () -> HideSongs(Items));
+		Menu.Add(R.drawable.ic_delete, "Delete from phone", () -> DeleteSongs(Items));
+		Menu.Show();
+	}
+
 	private View BuildMini() {
 		FrameLayout Holder = new FrameLayout(this);
 		Holder.setPadding(Dp(8), Dp(4), Dp(8), Dp(4));
@@ -3460,6 +3607,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	}
 
 	private void AfterRemove(List<Song> Items, String Message) {
+		ClearPicks();
 		Set<String> Paths = new java.util.HashSet<>();
 		for (Song Item : Items) Paths.add(Item.Path);
 		Music.Remove(Paths);

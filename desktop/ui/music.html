@@ -114,6 +114,13 @@
 	.Row { height: var(--Row); border-radius: 6px; color: var(--Muted); position: absolute; left: 20px; right: 20px; }
 	.Row:hover { background: var(--Raised); }
 	.Row.Sel { background: var(--Hover); }
+	.Row.Sel.Many { background: color-mix(in srgb, var(--Accent) 22%, transparent); }
+	.Row { user-select: none; }
+	#PickBar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; display: none; align-items: center; gap: 6px; padding: 8px 8px 8px 18px; border-radius: 28px; background: var(--Raised); box-shadow: 0 12px 36px #000b; white-space: nowrap; }
+	#PickBar b { margin-right: 8px; font-size: 14px; }
+	#Main.Picking #View { padding-bottom: 84px; }
+	#PickBar .Pill { background: var(--Surface); }
+	#PickBar .Pill:hover { background: var(--Hover); }
 	.Row .Num { text-align: right; font-variant-numeric: tabular-nums; }
 	.Row .Num .PlayIcon { display: none; color: var(--Text); margin-left: auto; }
 	.Row:hover .Num span { display: none; }
@@ -255,6 +262,7 @@
 			<span id="ScanNote"></span>
 		</div>
 		<div id="View"></div>
+		<div id="PickBar"><b id="PickCount"></b><button class="Pill" data-pick="Play">Play</button><button class="Pill" data-pick="Playlist">Add to playlist</button><button class="Pill" data-pick="Edit">Edit details</button><button class="Pill Danger" data-pick="Delete">Delete</button><button class="Pill" data-pick="More" title="More actions">⋯</button><button class="Pill" data-pick="Clear" title="Clear selection (Esc)">✕</button></div>
 	</main>
 	<aside id="QueuePane">
 		<div class="QueueTop">Queue <button class="Ctl" id="CloseQueue" title="Close"></button></div>
@@ -448,6 +456,7 @@ function Go(Place, Remember = true) {
 	}
 	Here = Place;
 	if (Place.Kind !== "Search") $("SearchBox").value = "";
+	ClearPicks(false);
 	Render();
 }
 $("Back").onclick = () => {
@@ -634,10 +643,8 @@ function SongRow(Song, Index, Songs, Options) {
 		<div class="Len">${Time(Song.Duration)}</div>`;
 	Row.ondblclick = () => PlayList(Songs, Index);
 	Row.querySelector(".PlayIcon").onclick = () => PlayList(Songs, Index);
-	Row.onclick = Event => {
-		document.querySelectorAll(".Row.Sel").forEach(Other => Other.classList.remove("Sel"));
-		Row.classList.add("Sel");
-	};
+	if (Picked.has(Song.Id)) Row.classList.add("Sel", ...(Picked.size > 1 ? ["Many"] : []));
+	Row.onclick = Event => PickClick(Event, Songs, Index);
 	Row.querySelector(".Heart").onclick = Event => {
 		Event.stopPropagation();
 		Like(Song.Id, !Lib.LikedSet.has(Song.Id));
@@ -651,7 +658,12 @@ function SongRow(Song, Index, Songs, Options) {
 		Event.stopPropagation();
 		Go({ Kind: "Album", Key: (Song.Album + "||" + Song.AlbumArtist).toLowerCase() });
 	};
-	Row.oncontextmenu = Event => SongMenu(Event, Song, Options);
+	Row.oncontextmenu = Event => {
+		// --> Note: right-clicking one of several picked songs acts on all of them
+		if (Picked.has(Song.Id) && Picked.size > 1) return SongsMenu(Event, PickedSongs());
+		PickClick({}, Songs, Index);
+		SongMenu(Event, Song, Options);
+	};
 	return Row;
 }
 
@@ -979,7 +991,213 @@ function SongMenu(Event, Song, Options = {}) {
 		Toast(`Removed ${Song.Title}. Bring it back from Settings.`);
 		await LoadLibrary();
 	} });
+	Items.push({ Label: "Delete from PC", Danger: true, Run: () => TrashSongs([Song]) });
 	ShowMenu(Event, Items);
+}
+
+// --> Picking several songs <--
+// --> Note: click picks one song, Ctrl+click adds or drops one, Shift+click picks everything between, Ctrl+A picks the whole page
+const Picked = new Set();
+let PickAnchor = null;
+
+function PickClick(Event, Songs, Index) {
+	const Id = Songs[Index].Id;
+	if (Event.shiftKey && PickAnchor && PickAnchor.Songs === Songs) {
+		if (!Event.ctrlKey && !Event.metaKey) Picked.clear();
+		const From = Math.min(PickAnchor.Index, Index), To = Math.max(PickAnchor.Index, Index);
+		for (let At = From; At <= To; At++) Picked.add(Songs[At].Id);
+	} else if (Event.ctrlKey || Event.metaKey) {
+		if (Picked.has(Id)) Picked.delete(Id);
+		else Picked.add(Id);
+		PickAnchor = { Songs, Index };
+	} else {
+		Picked.clear();
+		Picked.add(Id);
+		PickAnchor = { Songs, Index };
+	}
+	ShowPicks();
+}
+
+function PickAll() {
+	document.querySelectorAll("#View .Row[data-id]").forEach(Row => Picked.add(Row.dataset.id));
+	ShowPicks();
+}
+
+function ClearPicks(Show = true) {
+	Picked.clear();
+	PickAnchor = null;
+	if (Show) ShowPicks();
+	else {
+		$("PickBar").style.display = "none";
+		$("Main").classList.remove("Picking");
+	}
+}
+
+function PickedSongs() {
+	return [...Picked].map(Id => Lib.ById.get(Id)).filter(Boolean);
+}
+
+function ShowPicks() {
+	const Many = Picked.size > 1;
+	document.querySelectorAll(".Row[data-id]").forEach(Row => {
+		Row.classList.toggle("Sel", Picked.has(Row.dataset.id));
+		Row.classList.toggle("Many", Many && Picked.has(Row.dataset.id));
+	});
+	$("PickBar").style.display = Many ? "flex" : "none";
+	$("Main").classList.toggle("Picking", Many);
+	$("PickCount").textContent = `${Count(Picked.size, "song")} selected`;
+}
+
+$("PickBar").onclick = Event => {
+	const Button = Event.target.closest("[data-pick]");
+	if (!Button) return;
+	const Songs = PickedSongs();
+	const Kind = Button.dataset.pick;
+	if (Kind === "Clear") return ClearPicks();
+	if (!Songs.length) return;
+	const Box = Button.getBoundingClientRect();
+	const At = { preventDefault() {}, stopPropagation() {}, clientX: Box.left, clientY: Box.top - 8 };
+	if (Kind === "Play") PlayList(Songs, 0);
+	if (Kind === "Playlist") ShowMenu(At, PlaylistChoices(Songs.map(Song => Song.Id)));
+	if (Kind === "Edit") EditSongs(Songs);
+	if (Kind === "Delete") TrashSongs(Songs);
+	if (Kind === "More") SongsMenu(At, Songs);
+	Event.stopPropagation();
+};
+
+function PlaylistChoices(Ids) {
+	return [{ Label: "New playlist", Run: () => NewPlaylist(Ids) }, ...(Lib.Playlists.length ? ["-"] : []), ...Lib.Playlists.map(List => ({ Label: List.Name, Run: () => AddTo(List.Id, Ids) }))];
+}
+
+function QueueSongs(Songs, Next) {
+	if (Order.Index < 0) return PlayList(Songs, 0);
+	const Ids = Songs.map(Song => Song.Id);
+	if (Next) Order.Queue.splice(Order.Index + 1, 0, ...Ids);
+	else Order.Queue.push(...Ids);
+	RenderQueue();
+	Toast(Next ? `${Count(Songs.length, "song")} play next` : `Added ${Count(Songs.length, "song")} to the queue`);
+}
+
+function SongsMenu(Event, Songs) {
+	const Ids = Songs.map(Song => Song.Id);
+	const AllLiked = Ids.every(Id => Lib.LikedSet.has(Id));
+	ShowMenu(Event, [
+		{ Label: `Play ${Count(Songs.length, "song")}`, Run: () => PlayList(Songs, 0) },
+		{ Label: "Play next", Run: () => QueueSongs(Songs, true) },
+		{ Label: "Add to queue", Run: () => QueueSongs(Songs, false) },
+		"-",
+		{ Label: "Add to playlist", More: PlaylistChoices(Ids) },
+		{ Label: AllLiked ? "Remove from Liked Songs" : "Save to Liked Songs", Run: async () => {
+			for (const Id of Ids) if (Lib.LikedSet.has(Id) === AllLiked) await Like(Id, !AllLiked);
+		} },
+		...Phones.map(Phone => ({ Label: `Send to ${Phone.Name}`, Run: () => SendToPhone(Phone, Songs) })),
+		"-",
+		{ Label: "Edit details", Run: () => EditSongs(Songs) },
+		{ Label: "Choose a cover", Run: () => CoverForSongs(Songs) },
+		"-",
+		{ Label: "Remove from library", Danger: true, Run: async () => {
+			await Api("/api/hide", { Ids, On: true });
+			ClearPicks();
+			Toast(`Removed ${Count(Ids.length, "song")}. Bring them back from Settings.`);
+			await LoadLibrary();
+		} },
+		{ Label: "Delete from PC", Danger: true, Run: () => TrashSongs(Songs) },
+	]);
+}
+
+async function CoverForSongs(Songs) {
+	const Chosen = await Api("/api/pickimage", {});
+	if (Chosen.Error) return Toast(Chosen.Error, true);
+	if (!Chosen.Path) return;
+	await Api("/api/coverfile", { Ids: Songs.map(Song => Song.Id), Path: Chosen.Path });
+	await LoadLibrary();
+	Toast(`New cover for ${Count(Songs.length, "song")}`);
+}
+
+function Same(Songs, Key) {
+	return Songs.every(Song => Song[Key] === Songs[0][Key]) ? Songs[0][Key] : "";
+}
+
+function EditSongs(Songs) {
+	// --> Note: one song gets the full editor; several share an artist, album and cover (blank boxes leave each song as it is)
+	if (Songs.length === 1) return EditSong(Songs[0]);
+	const Shade = document.createElement("div");
+	Shade.className = "Shade";
+	const Artist = Same(Songs, "Artist"), Album = Same(Songs, "Album");
+	Shade.innerHTML = `<div class="Dialog"><h3>Edit ${Count(Songs.length, "song")}</h3><div class="EditRow">
+		<div class="EditCover" style="${Cover2(Songs[0])}">${Songs[0].Art ? "" : Icon("Songs", 48)}<span>Choose a picture</span></div>
+		<div style="flex:1"><label>Artist</label><input type="text" data-f="Artist" value="${Esc(Artist)}" placeholder="Different artists (leave as is)"><label>Album</label><input type="text" data-f="Album" value="${Esc(Album)}" placeholder="Different albums (leave as is)"></div></div>
+		<div class="Buttons"><button class="Pill" data-reset style="margin-right:auto">Use the files' details</button><button class="Pill" data-no>Cancel</button><button class="Pill Primary" data-yes>Save</button></div>
+		<input type="file" accept="image/*" hidden></div>`;
+	document.body.appendChild(Shade);
+	const Ids = Songs.map(Song => Song.Id);
+	const Picker = Shade.querySelector("input[type=file]");
+	let Picture = null, PicturePath = null;
+	const ShowPicture = Url => {
+		const Tile = Shade.querySelector(".EditCover");
+		Tile.style.backgroundImage = `url('${Url}')`;
+		Tile.querySelector("svg")?.remove();
+	};
+	Shade.querySelector(".EditCover").onclick = async () => {
+		if (!MusicWindow) return Picker.click();
+		const Chosen = await Api("/api/pickimage", {});
+		if (Chosen.Error) Toast(Chosen.Error, true);
+		if (Chosen.Path) {
+			PicturePath = Chosen.Path;
+			Picture = null;
+			ShowPicture(Chosen.Preview);
+		}
+	};
+	Picker.onchange = () => {
+		Picture = Picker.files[0];
+		if (Picture) {
+			PicturePath = null;
+			ShowPicture(URL.createObjectURL(Picture));
+		}
+	};
+	const Close = () => Shade.remove();
+	Shade.querySelector("[data-no]").onclick = Close;
+	Shade.onclick = Event => Event.target === Shade && Close();
+	Shade.querySelector("[data-reset]").onclick = async () => {
+		await Api("/api/edit", { Ids, Reset: true });
+		Close();
+		await LoadLibrary();
+		Toast("Back to the files' details");
+	};
+	Shade.querySelector("[data-yes]").onclick = async () => {
+		const Fields = {};
+		Shade.querySelectorAll("[data-f]").forEach(Box => {
+			if (Box.value.trim()) Fields[Box.dataset.f] = Box.value;
+		});
+		if (Object.keys(Fields).length) await Api("/api/edit", { Ids, ...Fields });
+		if (PicturePath) await Api("/api/coverfile", { Ids, Path: PicturePath });
+		else if (Picture) {
+			const Data = await Picture.arrayBuffer();
+			for (const Id of Ids) await fetch(`/api/cover?id=${Id}`, { method: "POST", headers: { "X-Token": Token }, body: Data });
+		}
+		Close();
+		await LoadLibrary();
+		Toast(`Saved ${Count(Songs.length, "song")}`);
+	};
+}
+
+function TrashSongs(Songs) {
+	const Shade = document.createElement("div");
+	Shade.className = "Shade";
+	const Name = Songs.length === 1 ? `"${Esc(Songs[0].Title)}"` : Count(Songs.length, "song");
+	Shade.innerHTML = `<div class="Dialog"><h3>Delete ${Name}?</h3><p style="color:var(--Muted)">The file${Songs.length === 1 ? " goes" : "s go"} to the Recycle Bin, so you can restore ${Songs.length === 1 ? "it" : "them"} from there. To only hide songs, use Remove from library.</p><div class="Buttons"><button class="Pill" data-no>Cancel</button><button class="Pill Primary" data-yes style="background:var(--Danger);color:#fff">Delete</button></div></div>`;
+	document.body.appendChild(Shade);
+	const Close = () => Shade.remove();
+	Shade.querySelector("[data-no]").onclick = Close;
+	Shade.onclick = Event => Event.target === Shade && Close();
+	Shade.querySelector("[data-yes]").onclick = async () => {
+		Close();
+		const Result = await Api("/api/trash", { Ids: Songs.map(Song => Song.Id) });
+		ClearPicks();
+		await LoadLibrary();
+		if (Result.Failed && Result.Failed.length) Toast(`Couldn't delete ${Result.Failed.length}: ${Result.Failed[0]}`, true);
+		else Toast(`Deleted ${Count(Result.Done, "song")}`);
+	};
 }
 
 async function SendToPhone(Phone, Songs) {
@@ -1551,6 +1769,11 @@ document.addEventListener("keydown", Event => {
 		Event.preventDefault();
 		$("SearchBox").focus();
 		$("SearchBox").select();
+	} else if (!Typing && Event.ctrlKey && Event.key.toLowerCase() === "a") {
+		Event.preventDefault();
+		PickAll();
+	} else if (!Typing && Event.key === "Escape" && Picked.size && !document.querySelector(".Shade, .Menu")) {
+		ClearPicks();
 	} else if (!Typing && Event.code === "Space") {
 		Event.preventDefault();
 		Toggle();

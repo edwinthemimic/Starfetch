@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.8"
+AppVersion = "1.12.9"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -5269,6 +5269,28 @@ class MusicLibrary:
 	def ScanLater(self):
 		threading.Thread(target=self.Scan, daemon=True).start()
 
+	def Trash(self, Ids):
+		# --> Note: the files go to the Recycle Bin (so they can be restored from there) and leave the library straight away
+		Done, Failed = 0, []
+		for Id in Ids:
+			Path = self.PathOf(Id)
+			if not Path:
+				continue
+
+			try:
+				RecycleFile(Path)
+				Done += 1
+				with self.Lock:
+					self.Cache.pop(Path, None)
+			except Exception as Error:
+				Failed.append(f"{os.path.basename(Path)} ({CleanError(str(Error))})")
+
+		with self.Lock:
+			self.SaveCache()
+			self.Changed()
+
+		return Done, Failed
+
 	# --> Songs <--
 	def Entry(self, Path, Info):
 		Fix = self.Edits.get(Path) or {}
@@ -6099,7 +6121,8 @@ class DiscordPresence:
 				"details": Title if len(Title) >= 2 else Title + "\u200b",
 				"state": Artist if len(Artist) >= 2 else Artist + "\u200b",
 				"timestamps": {"start": Start},
-				"assets": {"large_text": f"Local files - {Song['Album']}"[:128] if Song.get("Album") and Song["Album"] != "Unknown album" else "Local files"},
+				# --> Note: the text on the cover (shown on hover and under the song on the profile card) is just the song name
+				"assets": {"large_text": Title if len(Title) >= 2 else Title + "\u200b"},
 				# --> Note: your status line reads the song name rather than the Discord app's name
 				"status_display_type": 2,
 			}
@@ -6112,7 +6135,6 @@ class DiscordPresence:
 				Activity["_Own"] = Song["Id"]
 			elif self.OwnCoversOn():
 				self.CoverNote = "This song has no cover of its own, so Apple's cover (or the icon) is used."
-
 
 			self.Want = Activity
 
@@ -6360,6 +6382,29 @@ class DiscordPresence:
 LitterboxApi = "https://litterbox.catbox.moe/resources/internals/api.php"
 # --> Note: the backup when Litterbox is down; Uguu deletes files after 3 hours
 UguuApi = "https://uguu.se/upload.php?output=text"
+
+
+class FileOp(ctypes.Structure):
+	# --> Note: Windows' SHFILEOPSTRUCTW, spelled with plain ctypes types
+	_fields_ = [("Window", ctypes.c_void_p), ("Func", ctypes.c_uint), ("From", ctypes.c_wchar_p), ("To", ctypes.c_wchar_p), ("Flags", ctypes.c_ushort), ("Aborted", ctypes.c_int), ("Mappings", ctypes.c_void_p), ("Title", ctypes.c_wchar_p)]
+
+
+def RecycleFile(Path):
+	# --> Note: on Windows the file goes to the Recycle Bin; elsewhere (testing) into Starfetch's own trash folder
+	if not os.path.isfile(Path):
+		return
+
+	if os.name == "nt":
+		Op = FileOp(None, 3, os.path.abspath(Path) + "\0", None, 0x40 | 0x10 | 0x4 | 0x400, 0, None, None)
+		Code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(Op))
+		if Code or Op.Aborted or os.path.exists(Path):
+			raise OSError(f"Windows couldn't move it to the Recycle Bin (code {Code})")
+
+		return
+
+	Bin = MusicPath("trash")
+	os.makedirs(Bin, exist_ok=True)
+	shutil.move(Path, os.path.join(Bin, f"{int(time.time())}-{os.path.basename(Path)}"))
 
 
 def SmallJpeg(Path, Ffmpeg):
@@ -6647,7 +6692,11 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 		elif Path == "/api/playlist/change":
 			Lib.ChangeList(Asked.get("Id"), Name=Asked.get("Name"), Add=Asked.get("Add"), Remove=Asked.get("Remove"), Order=Asked.get("Order"), Delete=bool(Asked.get("Delete")))
 		elif Path == "/api/edit":
-			Lib.Edit(Asked.get("Id"), Title=Asked.get("Title"), Artist=Asked.get("Artist"), Album=Asked.get("Album"), Reset=bool(Asked.get("Reset")))
+			# --> Note: one song (Id) or several at once (Ids); fields left out stay as they are
+			for Id in Asked.get("Ids") or [Asked.get("Id")]:
+				Lib.Edit(Id, Title=Asked.get("Title"), Artist=Asked.get("Artist"), Album=Asked.get("Album"), Reset=bool(Asked.get("Reset")))
+		elif Path == "/api/trash":
+			Result["Done"], Result["Failed"] = Lib.Trash(Asked.get("Ids") or [])
 		elif Path == "/api/rescan":
 			Lib.ScanLater()
 		elif Path == "/api/folders":

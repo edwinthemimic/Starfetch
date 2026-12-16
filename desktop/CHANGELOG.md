@@ -1,5 +1,14 @@
 # Starfetch changes
 
+## 1.12.9
+- Pick several songs at once: Ctrl+click adds or drops a song, Shift+click picks everything in between, Ctrl+A picks the whole page, Esc clears. A bar shows how many are picked, with Play, Add to playlist, Edit details, Delete and more (right-click any picked song for the same menu).
+- Edit several songs together: one artist, album and cover for all of them (boxes left blank keep each song's own).
+- New: Delete from PC (for one song or many) moves the files to the Recycle Bin, so they can be restored from there.
+- Discord: the text on the cover is now just the song name, instead of "Local files - Album".
+
+## 1.19.0 (Android)
+- Pick several songs at once: long-press a song, then tap others to add them (All picks the whole page). The bar's Actions button can play, queue, like, add to a playlist, send to your PC, edit info and cover, remove from the library or delete them. The back button stops picking.
+
 ## 1.12.8
 - Discord, Use my own covers: when Litterbox is down (it answers "HTTP Error 500"), Starfetch tries once more and then uploads the cover to Uguu instead, another free temporary host (files deleted after 3 hours). Upload problems now name the host and what went wrong.
 

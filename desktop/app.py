@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.6"
+AppVersion = "1.12.7"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -3122,7 +3122,7 @@ class Api:
 
 		Flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
 		Command = [sys.executable, *sys.argv[1:]] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
-		subprocess.Popen(Command, close_fds=True, creationflags=Flags, cwd=os.getcwd())
+		subprocess.Popen(Command, close_fds=True, creationflags=Flags, cwd=os.getcwd(), env=FreshEnv())
 		threading.Timer(0.4, lambda: [Window.destroy() for Window in list(webview.windows)]).start()
 		return True
 
@@ -6702,7 +6702,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 				Lib.Sync["PcName"] = (Asked.get("Name") or "").strip()[:60] or Lib.Sync["PcName"]
 				Lib.SaveSync()
 		elif Path == "/api/open-starfetch":
-			subprocess.Popen(StartCommand(False), creationflags=NoWindow())
+			subprocess.Popen(StartCommand(False), creationflags=NoWindow(), env=FreshEnv())
 		else:
 			self.Reply(404, {})
 			return
@@ -6787,7 +6787,7 @@ class MusicUpdater:
 				MusicHandler.Server.shutdown()
 				MusicHandler.Server.server_close()
 
-			subprocess.Popen(Command, creationflags=NoWindow())
+			subprocess.Popen(Command, creationflags=NoWindow(), env=FreshEnv())
 			try:
 				if Window:
 					Window.destroy()
@@ -6857,6 +6857,24 @@ def MusicIconPath():
 	return Stable if os.path.isfile(Stable) else None
 
 
+def FreshEnv():
+	# --> Note: Starfetch.exe unpacks itself into a temporary _MEI folder. A copy started from inside it would reuse that folder,
+	# --> Note: which is deleted when this copy closes, and then crash ("Failed to resolve Python.Runtime.Loader.Initialize").
+	# --> Note: These settings make the new copy unpack its own files, like a normal start
+	Unpacked = getattr(sys, "_MEIPASS", None)
+	Env = {Key: Value for Key, Value in os.environ.items() if not Key.upper().startswith(("_PYI_", "_MEIPASS"))}
+	# --> Note: settings that point into this copy's temporary folder (Tcl, certificates and the like) go too, since it's about to disappear
+	if Unpacked:
+		Env = {Key: Value for Key, Value in Env.items() if Key.upper() == "PATH" or Unpacked.lower() not in Value.lower()}
+		Env["PATH"] = os.pathsep.join(Part for Part in Env.get("PATH", "").split(os.pathsep) if Unpacked.lower() not in Part.lower())
+
+	Env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+	for Key in ("STARFETCH_NOTICE", "STARFETCH_BUNDLED"):
+		Env.pop(Key, None)
+
+	return Env
+
+
 def StartCommand(Music):
 	# --> Note: always starts through the launcher, which picks the newest installed version. Starting a version's own app.py
 	# --> Note: directly (as 1.12.4 and earlier did when run from source) kept reopening that one version forever
@@ -6879,7 +6897,7 @@ def MusicCommand():
 
 
 def OpenMusicApp():
-	subprocess.Popen(StartCommand(True), creationflags=NoWindow())
+	subprocess.Popen(StartCommand(True), creationflags=NoWindow(), env=FreshEnv())
 
 
 def MakeMusicShortcuts(Force=False):

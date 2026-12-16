@@ -1,5 +1,8 @@
 # Starfetch changes
 
+## 1.12.7
+- Fixed: Restart now (in Starfetch Music and on Starfetch's Updates page), Open Starfetch and the Starfetch Music button could crash Starfetch.exe with "Failed to execute script 'launcher'" ("Failed to resolve Python.Runtime.Loader.Initialize"). The new copy borrowed the closing copy's temporary files, which were deleted as it closed. Each copy now unpacks its own.
+
 ## 1.12.6
 - Updates now come from Starfetch's new home on GitHub (github.com/edwinthemimic/Starfetch); links at the old address keep working.
 - Fixed: when Starfetch runs from Run.bat, Restart now (and the Starfetch / Starfetch Music shortcuts) kept reopening the old version even after an update installed. They now always start the newest installed version. The shortcuts are remade the first time this version opens.

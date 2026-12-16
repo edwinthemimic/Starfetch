@@ -1,5 +1,8 @@
 # Starfetch changes
 
+## 1.12.4
+- Discord settings now say exactly what goes online: the song title and artist when a cover is looked up, and the cover picture only if Use my own covers is on.
+
 ## 1.12.3
 - Fixed: Choose a picture (Edit details) didn't open anything. It now opens Windows' own Open dialog.
 - Albums: Choose a cover for this album (click the album's picture, or the … button on its page) sets one picture on every song of the album.

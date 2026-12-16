@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.0"
+AppVersion = "1.12.1"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -6032,6 +6032,9 @@ class DiscordPresence:
 		self.Sent = "unset"
 		self.Status = ""
 		self.Refused = ""
+		self.Plain = False
+		self.Covers = ReadJson(MusicPath("discord-covers.json"), {})
+		self.Looking = set()
 		self.Wake = threading.Event()
 		threading.Thread(target=self.Loop, daemon=True).start()
 
@@ -6054,13 +6057,62 @@ class DiscordPresence:
 				"state": Artist if len(Artist) >= 2 else Artist + "\u200b",
 				"timestamps": {"start": Start},
 				"assets": {"large_text": f"Local files · {Song['Album']}"[:128] if Song.get("Album") and Song["Album"] != "Unknown album" else "Local files"},
+				# --> Note: your status line reads the song name rather than the Discord app's name
+				"status_display_type": 2,
 			}
 			if Length and Length > 0:
 				Activity["timestamps"]["end"] = Start + int(Length)
 
+			if self.CoversOn():
+				Activity["_Find"] = (Title, Artist, Song.get("Album") or "")
+
 			self.Want = Activity
 
 		self.Wake.set()
+
+	def CoversOn(self):
+		return bool((self.Library.Setup.get("Discord") or {}).get("Covers", True))
+
+	# --> Covers <--
+	def CoverLater(self, Title, Artist, Album):
+		# --> Note: the status goes out at once; the cover is looked up alongside and added when it's found
+		Key = f"{Artist}\u0000{Title}".lower()
+		if Key in self.Covers:
+			return self.Covers[Key]
+
+		if Key not in self.Looking:
+			self.Looking.add(Key)
+
+			def Find():
+				self.Cover(Title, Artist, Album)
+				self.Looking.discard(Key)
+				self.Wake.set()
+
+			threading.Thread(target=Find, daemon=True).start()
+
+		return ""
+
+	def Cover(self, Title, Artist, Album):
+		# --> Note: Discord can only show a picture from the web, and your files live on your PC, so the song is looked up by title and
+		# --> Note: artist in Apple's public music search and its album art is used. Only the title and artist are sent; nothing is uploaded
+		Key = f"{Artist}\u0000{Title}".lower()
+		if Key in self.Covers:
+			return self.Covers[Key]
+
+		Found = ""
+		try:
+			Query = urllib.parse.urlencode({"term": f"{Artist} {Title}", "entity": "song", "limit": 10})
+			Request = urllib.request.Request(f"https://itunes.apple.com/search?{Query}", headers={"User-Agent": f"{AppName}/{AppVersion}"})
+			with urllib.request.urlopen(Request, timeout=8) as Response:
+				Found = PickCover(json.loads(Response.read().decode("utf-8")).get("results") or [], Title, Artist, Album)
+		except Exception:
+			return ""
+
+		self.Covers[Key] = Found
+		if len(self.Covers) % 10 == 0:
+			WriteJson(MusicPath("discord-covers.json"), self.Covers)
+
+		return Found
 
 	def Refresh(self):
 		self.Refused = ""
@@ -6161,19 +6213,62 @@ class DiscordPresence:
 						continue
 
 				Want = self.Want
-				if Want == self.Sent:
+				Activity = None
+				if Want:
+					Activity = {Key: Value for Key, Value in Want.items() if Key != "_Find"}
+					Activity["assets"] = dict(Want["assets"])
+					if Want.get("_Find"):
+						Picture = self.CoverLater(*Want["_Find"])
+						if Picture:
+							Activity["assets"]["large_image"] = Picture
+
+					if self.Plain:
+						Activity.pop("status_display_type", None)
+
+				if Activity == self.Sent:
 					continue
 
-				self.Send(1, {"cmd": "SET_ACTIVITY", "args": {"pid": os.getpid(), "activity": Want}, "nonce": uuid.uuid4().hex})
+				self.Send(1, {"cmd": "SET_ACTIVITY", "args": {"pid": os.getpid(), "activity": Activity}, "nonce": uuid.uuid4().hex})
 				Op, Reply = self.Receive()
-				if Reply.get("evt") == "ERROR":
+				if Reply.get("evt") == "ERROR" and Activity and not self.Plain:
+					# --> Note: an older Discord that doesn't know the newer status setting gets the status without it
+					self.Plain = True
+					self.Sent = "unset"
+					self.Wake.set()
+				elif Reply.get("evt") == "ERROR":
 					self.Status = "Discord refused the status: " + str((Reply.get("data") or {}).get("message", ""))
 				else:
 					self.Status = "Connected to Discord"
-					self.Sent = Want
+					self.Sent = Activity
 			except Exception:
 				self.Drop()
 				self.Status = "Discord isn't open on this PC"
+
+
+def PickCover(Results, Title, Artist, Album):
+	# --> Note: picks the search result that's really this song (artist and title match), preferring the same album, at 600 by 600
+	def Plain(Text):
+		return re.sub(r"[^a-z0-9]+", "", re.sub(r"\(.*?\)|\[.*?\]|feat\..*$", "", (Text or "").lower()))
+
+	Best, Score = "", 0
+	for Item in Results:
+		Points = 0
+		if Plain(Item.get("artistName")) and (Plain(Artist) in Plain(Item.get("artistName")) or Plain(Item.get("artistName")) in Plain(Artist)):
+			Points += 2
+		if Plain(Item.get("trackName")) == Plain(Title):
+			Points += 2
+		elif Plain(Title) and Plain(Title) in Plain(Item.get("trackName")):
+			Points += 1
+		if Album and Plain(Item.get("collectionName")) == Plain(Album):
+			Points += 1
+		# --> Note: a live, remixed, karaoke or instrumental version loses to the original unless your song's title says it's one
+		Version = re.search(r"\b(live|remix|karaoke|instrumental|acoustic|sped up|slowed)\b", (Item.get("trackName") or "") + " " + (Item.get("collectionName") or ""), re.I)
+		if Version and Version.group(1).lower() not in (Title or "").lower():
+			Points -= 1
+		if Points >= 3 and Points > Score and Item.get("artworkUrl100"):
+			Best, Score = Item["artworkUrl100"].replace("100x100bb", "600x600bb"), Points
+
+	return Best
 
 
 # --> The music window's own local server <--
@@ -6288,7 +6383,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 				"Folders": Lib.Setup.get("Folders", []), "SyncFolder": Lib.SyncFolder(), "Version": AppVersion, "PcName": Lib.Sync["PcName"],
 				"Devices": Devices, "Code": Sync.Code if Sync.Code and time.time() < Sync.CodeUntil else None, "CodeLeft": max(0, int(Sync.CodeUntil - time.time())),
 				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(), "AllSongs": bool(Lib.Setup.get("SyncAllSongs", True)), "Theme": Lib.Setup.get("Theme", "Midnight"),
-				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Status": MusicHandler.Discord.Status},
+				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Covers": MusicHandler.Discord.CoversOn(), "Status": MusicHandler.Discord.Status},
 			})
 		elif Path == "/api/player":
 			self.Reply(200, Lib.Player)
@@ -6389,7 +6484,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			Song = next((Item for Item in Lib.Songs() if Item["Id"] == Asked.get("Id")), None) if Asked.get("Id") else None
 			MusicHandler.Discord.Show(Song, bool(Asked.get("Playing")), float(Asked.get("At") or 0), float(Asked.get("Length") or 0))
 		elif Path == "/api/discord":
-			Lib.Setup["Discord"] = {"On": bool(Asked.get("On")), "AppId": re.sub(r"\D", "", str(Asked.get("AppId") or ""))[:24]}
+			Lib.Setup["Discord"] = {"On": bool(Asked.get("On")), "AppId": re.sub(r"\D", "", str(Asked.get("AppId") or ""))[:24], "Covers": bool(Asked.get("Covers", True))}
 			Lib.SaveSetup()
 			MusicHandler.Discord.Refresh()
 		elif Path == "/api/pair":

@@ -1,5 +1,8 @@
 # Starfetch changes
 
+## 1.12.1
+- Discord: your status now reads the song's name instead of the Discord app's name, and your profile shows the song's cover. Discord can only show pictures from the web, so the song is looked up by title and artist in Apple's music catalog (nothing is uploaded); songs it can't find show the app's icon. Covers can be turned off in Settings → Discord.
+
 ## 1.12.0
 - Send single songs: right-click a song (or a playlist) in Starfetch Music → Send to your phone. It arrives within 30 seconds while Starfetch Music is open on the phone.
 - New sync switch, Copy every song: turn it off and only songs you send go across. Likes, playlists and edits still sync. The switch is shared with the phone.

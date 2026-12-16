@@ -1,5 +1,9 @@
 # Starfetch changes
 
+## 1.12.2
+- Starfetch Music updates itself: Check for updates (Settings → About) now shows what it's doing right under the button, downloads and installs a newer version, and offers Restart now. It also checks by itself a little after opening when automatic updates are on in Starfetch, and shows "ready, restart" in the sidebar.
+- Fixed: the answer to Check for updates appeared at the top of the Settings page, out of sight, so it looked like nothing happened.
+
 ## 1.12.1
 - Discord: your status now reads the song's name instead of the Discord app's name, and your profile shows the song's cover. Discord can only show pictures from the web, so the song is looked up by title and artist in Apple's music catalog (nothing is uploaded); songs it can't find show the app's icon. Covers can be turned off in Settings → Discord.
 

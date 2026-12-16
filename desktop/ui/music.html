@@ -239,7 +239,7 @@
 		<nav class="Nav" id="Nav"></nav>
 		<div class="SideHead">Your library <button id="NewList" title="Create playlist"></button></div>
 		<div id="Lists"></div>
-		<div class="SideFoot"><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button><button class="NavItem" id="StarfetchButton" title="Open Starfetch, the downloader"><img src="/ui/music-icon.png" style="width:22px;height:22px;filter:grayscale(1) brightness(1.6)" alt="">Open Starfetch</button></div>
+		<div class="SideFoot"><button class="SyncPill" id="UpdatePill" style="display:none;color:var(--Accent)"><span class="Dot Good"></span><span id="UpdatePillText">Update ready · Restart</span></button><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button><button class="NavItem" id="StarfetchButton" title="Open Starfetch, the downloader"><img src="/ui/music-icon.png" style="width:22px;height:22px;filter:grayscale(1) brightness(1.6)" alt="">Open Starfetch</button></div>
 	</aside>
 	<main id="Main">
 		<div id="Top">
@@ -1007,7 +1007,7 @@ async function DrawSettings(View) {
 			${Info.Ffmpeg ? "" : `<p style="color:var(--Danger)">ffmpeg wasn't found, so songs can't be read. Open Starfetch once and let it set up ffmpeg.</p>`}
 		</div>
 		<div class="Section"><h3>Removed songs</h3><p>${Lib.HiddenCount ? `${Count(Lib.HiddenCount, "song")} kept out of your library. Removing a song on your phone or here removes it on both.` : "Nothing removed. Songs you remove stay out of your library (and your phone's), but the files stay where they are."}</p>${Lib.HiddenCount ? `<button class="Pill" id="ShowHidden">See removed songs</button>` : ""}</div>
-		<div class="Section"><h3>About</h3><p>Starfetch Music ${Esc(Info.Version)}, part of Starfetch. Updates arrive with Starfetch.</p><div style="display:flex;gap:10px"><button class="Pill" id="CheckUpdate">Check for updates</button><button class="Pill" id="OpenStarfetch">Open Starfetch</button></div></div>`;
+		<div class="Section"><h3>About</h3><p>Starfetch Music ${Esc(Info.Version)}, part of Starfetch. It updates itself from GitHub (along with Starfetch) when you check here, and by itself a little after it opens if automatic updates are on in Starfetch.</p><div style="display:flex;gap:10px;align-items:center"><button class="Pill" id="CheckUpdate">Check for updates</button><button class="Pill Primary" id="RestartNow" style="display:none">Restart now</button><button class="Pill" id="OpenStarfetch">Open Starfetch</button></div><p id="UpdateNote" style="margin:12px 0 0"></p></div>`;
 	const Pair = $("Pair");
 	if (Pair) Pair.onclick = async () => {
 		await Api("/api/pair", {});
@@ -1060,14 +1060,55 @@ async function DrawSettings(View) {
 	if (Hidden) Hidden.onclick = () => Go({ Kind: "Hidden" });
 	$("OpenStarfetch").onclick = () => Api("/api/open-starfetch", {});
 	$("CheckUpdate").onclick = async () => {
-		$("CheckUpdate").textContent = "Checking…";
-		const Answer = await Api("/api/latest");
-		$("CheckUpdate").textContent = "Check for updates";
-		if (Answer.Error) Toast(`Couldn't check: ${Answer.Error}`, true);
-		else if (Answer.Newer) $("UpdateBanner").innerHTML = `<div class="Banner">Starfetch ${Esc(Answer.Latest)} is out. Open Starfetch to install it, then reopen Starfetch Music.<button class="Pill Primary" onclick="Api('/api/open-starfetch',{})">Open Starfetch</button></div>`;
-		else Toast(`You're on the newest version (${Answer.Version}).`);
+		await Api("/api/update", {});
+		FollowUpdate();
 	};
+	$("RestartNow").onclick = RestartForUpdate;
+	FollowUpdate();
 	if (Info.Code) setTimeout(() => Here.Kind === "Settings" && Render(true), 4000);
+}
+
+// --> Updates: Starfetch Music downloads and installs new versions itself <--
+let UpdateTimer = 0;
+async function FollowUpdate() {
+	clearTimeout(UpdateTimer);
+	let Status;
+	try {
+		Status = await Api("/api/update");
+	} catch {
+		return;
+	}
+	ShowUpdate(Status);
+	if (["Checking", "Downloading", "Installing"].includes(Status.State)) UpdateTimer = setTimeout(FollowUpdate, 700);
+}
+
+function ShowUpdate(Status) {
+	const Note = $("UpdateNote");
+	const Button = $("CheckUpdate");
+	const Restart = $("RestartNow");
+	$("UpdatePill").style.display = Status.State === "Ready" ? "flex" : "none";
+	$("UpdatePillText").textContent = `Starfetch ${Status.Latest || ""} is ready · Restart`;
+	if (!Note) return;
+	const Text = {
+		Checking: "Checking GitHub for a newer version…",
+		Downloading: `Downloading Starfetch ${Status.Latest}… ${Status.Percent || 0}%`,
+		Installing: `Installing Starfetch ${Status.Latest}…`,
+		Latest: `You're on the newest version (${Status.Version}).`,
+		Ready: `Starfetch ${Status.Latest} is installed. Restart Starfetch Music to use it (Starfetch switches to it next time it opens, or with Switch now on its Updates page).`,
+		Error: `Couldn't update: ${Status.Error || "something went wrong"}`,
+	}[Status.State] || "";
+	Note.textContent = Text;
+	Note.style.color = Status.State === "Error" ? "var(--Danger)" : Status.State === "Ready" || Status.State === "Latest" ? "var(--Good)" : "var(--Muted)";
+	Button.disabled = ["Checking", "Downloading", "Installing"].includes(Status.State);
+	Button.style.opacity = Button.disabled ? 0.5 : 1;
+	Restart.style.display = Status.State === "Ready" ? "inline-block" : "none";
+}
+
+async function RestartForUpdate() {
+	Toast("Restarting Starfetch Music…");
+	Remember();
+	await new Promise(Done => setTimeout(Done, 900));
+	Api("/api/restart", {}).catch(() => {});
 }
 
 async function DrawHidden(View) {
@@ -1250,6 +1291,7 @@ $("QueueButton").onclick = () => {
 $("CloseQueue").onclick = () => $("QueueButton").click();
 $("SyncPill").onclick = () => Go({ Kind: "Settings" });
 $("SettingsButton").onclick = () => Go({ Kind: "Settings" });
+$("UpdatePill").onclick = RestartForUpdate;
 $("StarfetchButton").onclick = () => {
 	Api("/api/open-starfetch", {});
 	Toast("Opening Starfetch…");
@@ -1451,6 +1493,8 @@ async function Watch() {
 		if (Info.Revision !== Lib.Revision) await LoadLibrary();
 		const Settings = await Api("/api/settings");
 		Phones = Settings.Devices;
+		const Update = await Api("/api/update");
+		if (Update.State === "Ready" || $("UpdatePill").style.display !== "none") ShowUpdate(Update);
 		const Busy = !!Settings.SyncNote;
 		const Paired = Settings.Devices.length;
 		const Latest = Math.max(0, ...Settings.Devices.map(Device => Device.LastSync || 0));

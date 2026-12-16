@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.1"
+AppVersion = "1.12.2"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -824,6 +824,65 @@ def InspectPackage(Path):
 		Result["Error"] = f"Couldn't read this package: {Error}"
 
 	return Result
+
+
+def InstallPackageFiles(Path, Info, OnProgress=None):
+	# --> Note: unpacks a checked package into its own folder and makes it the version that starts next; used by Starfetch and Starfetch Music
+	Target = os.path.join(AppDir, f"{Info['Version']}-{datetime.datetime.now():%Y%m%d%H%M%S}")
+	Root = Info["Root"]
+	try:
+		with zipfile.ZipFile(Path) as Archive:
+			Wanted = []
+			for Member in Archive.infolist():
+				Relative = Member.filename[len(Root):] if Member.filename.startswith(Root) else None
+				if not Relative or Member.is_dir() or ".." in Relative.split("/"):
+					continue
+
+				if Relative not in PackageFiles and not Relative.startswith(PackageFolders):
+					continue
+
+				Wanted.append((Member, Relative))
+
+			Total = sum(Member.file_size for Member, _ in Wanted)
+			Done = 0
+			for Member, Relative in Wanted:
+				Destination = os.path.join(Target, *Relative.split("/"))
+				os.makedirs(os.path.dirname(Destination), exist_ok=True)
+				with Archive.open(Member) as Source, open(Destination, "wb") as File:
+					while True:
+						Chunk = Source.read(1024 * 64)
+						if not Chunk:
+							break
+
+						File.write(Chunk)
+						Done += len(Chunk)
+						if OnProgress:
+							OnProgress(Done, Total)
+
+		State = ReadUpdateState()
+		Current = State.get("Active") if os.path.abspath(SourceDir).startswith(os.path.abspath(AppDir)) else None
+		WriteUpdateState({
+			"Active": Target,
+			"Version": Info["Version"],
+			"InstalledOn": datetime.datetime.now().strftime("%b %d, %Y"),
+			"Previous": Current,
+			"PreviousVersion": AppVersion,
+			"Bad": [Version for Version in BadVersions(State) if Version != Info["Version"]],
+		})
+		CleanOldUpdates({Target, Current, State.get("Active")})
+	except Exception:
+		shutil.rmtree(Target, ignore_errors=True)
+		raise
+
+	return Target
+
+
+def CleanOldUpdates(Keep):
+	Keep = {os.path.abspath(Path) for Path in Keep if Path}
+	for Name in os.listdir(AppDir):
+		Path = os.path.abspath(os.path.join(AppDir, Name))
+		if os.path.isdir(Path) and Path not in Keep and Path != os.path.abspath(SourceDir) and Path != os.path.abspath(LiveRoot):
+			shutil.rmtree(Path, ignore_errors=True)
 
 
 def OnlineDir():
@@ -2910,51 +2969,11 @@ class Api:
 				Info.update({"Ok": False, "Error": "Something is still downloading. Let it finish or cancel it, then install the update."})
 				return Info
 
-		Target = os.path.join(AppDir, f"{Info['Version']}-{datetime.datetime.now():%Y%m%d%H%M%S}")
-		Root = Info["Root"]
 		self._StartProgress("Package", f"Installing Starfetch {Info['Version']}", 1, 2)
 		try:
-			with zipfile.ZipFile(Path) as Archive:
-				Wanted = []
-				for Member in Archive.infolist():
-					Relative = Member.filename[len(Root):] if Member.filename.startswith(Root) else None
-					if not Relative or Member.is_dir() or ".." in Relative.split("/"):
-						continue
-
-					if Relative not in PackageFiles and not Relative.startswith(PackageFolders):
-						continue
-
-					Wanted.append((Member, Relative))
-
-				Total = sum(Member.file_size for Member, _ in Wanted)
-				Done = 0
-				for Member, Relative in Wanted:
-					Destination = os.path.join(Target, *Relative.split("/"))
-					os.makedirs(os.path.dirname(Destination), exist_ok=True)
-					with Archive.open(Member) as Source, open(Destination, "wb") as File:
-						while True:
-							Chunk = Source.read(1024 * 64)
-							if not Chunk:
-								break
-
-							File.write(Chunk)
-							Done += len(Chunk)
-							self._MoveProgress("Package", Done, Total)
-
-			State = ReadUpdateState()
-			Current = State.get("Active") if os.path.abspath(SourceDir).startswith(os.path.abspath(AppDir)) else None
-			WriteUpdateState({
-				"Active": Target,
-				"Version": Info["Version"],
-				"InstalledOn": datetime.datetime.now().strftime("%b %d, %Y"),
-				"Previous": Current,
-				"PreviousVersion": AppVersion,
-				"Bad": [Version for Version in BadVersions(State) if Version != Info["Version"]],
-			})
-			self._CleanOldUpdates(Keep={Target, Current})
+			InstallPackageFiles(Path, Info, self._Downloader("Package"))
 			self._Log(f"Installed Starfetch {Info['Version']} from {Info['Name']}.")
 		except Exception as Error:
-			shutil.rmtree(Target, ignore_errors=True)
 			Info.update({"Ok": False, "Error": f"Couldn't install it: {Error}"})
 		finally:
 			self._EndProgress("Package")
@@ -3062,11 +3081,7 @@ class Api:
 		self._Window.load_url(FreshUrl(self._Window, self._LivePath))
 
 	def _CleanOldUpdates(self, Keep):
-		Keep = {os.path.abspath(Path) for Path in Keep if Path}
-		for Name in os.listdir(AppDir):
-			Path = os.path.abspath(os.path.join(AppDir, Name))
-			if os.path.isdir(Path) and Path not in Keep and Path != os.path.abspath(SourceDir) and Path != os.path.abspath(LiveRoot):
-				shutil.rmtree(Path, ignore_errors=True)
+		CleanOldUpdates(Keep)
 
 	def RollBack(self):
 		State = ReadUpdateState()
@@ -6277,6 +6292,8 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 	Library = None
 	Sync = None
 	Discord = None
+	Server = None
+	Updater = None
 	Token = ""
 	Window = None
 	Folder = ""
@@ -6387,6 +6404,8 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			})
 		elif Path == "/api/player":
 			self.Reply(200, Lib.Player)
+		elif Path == "/api/update":
+			self.Reply(200, dict(MusicHandler.Updater.Status))
 		elif Path == "/api/latest":
 			try:
 				Request = urllib.request.Request(f"{UpdateFeed}?t={int(time.time())}", headers={"User-Agent": f"{AppName}/{AppVersion}"})
@@ -6472,6 +6491,11 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 		elif Path == "/api/player":
 			Lib.Player = Asked
 			WriteJson(MusicPath("player.json"), Asked)
+		elif Path == "/api/update":
+			MusicHandler.Updater.Check()
+			Result.update(MusicHandler.Updater.Status)
+		elif Path == "/api/restart":
+			MusicHandler.Updater.Restart()
 		elif Path == "/api/send":
 			Result["Count"] = MusicHandler.Sync.SendTo(Asked.get("Device"), Asked.get("Ids") or [])
 		elif Path == "/api/allsongs":
@@ -6507,6 +6531,93 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 		self.Reply(200, Result)
 
 
+class MusicUpdater:
+	# --> Note: Starfetch Music updates itself the same way Starfetch does: it reads the update feed on GitHub, downloads the newer
+	# --> Note: package, checks its fingerprint and signature, installs it, and the new version starts when the app restarts
+	def __init__(self):
+		self.Lock = threading.Lock()
+		self.Status = {"State": "Idle", "Version": AppVersion}
+
+	def Set(self, **Changes):
+		with self.Lock:
+			self.Status.update(Changes)
+
+	def Check(self):
+		with self.Lock:
+			if self.Status["State"] in ("Checking", "Downloading", "Installing"):
+				return
+
+			self.Status.update(State="Checking", Error=None, Percent=0)
+
+		threading.Thread(target=self.Run, daemon=True).start()
+
+	def Run(self):
+		try:
+			Request = urllib.request.Request(f"{UpdateFeed}?t={int(time.time())}", headers={"User-Agent": f"{AppName}/{AppVersion}", "Cache-Control": "no-cache"})
+			with urllib.request.urlopen(Request, timeout=20) as Response:
+				Desktop = json.loads(Response.read().decode("utf-8")).get("Desktop") or {}
+
+			Version = str(Desktop.get("Version") or "")
+			State = ReadUpdateState()
+			if not Version or ParseVersion(Version) <= ParseVersion(AppVersion) or Version in BadVersions(State):
+				self.Set(State="Latest", Latest=Version or AppVersion)
+				return
+
+			if State.get("Version") == Version and State.get("Active") and os.path.isfile(os.path.join(State["Active"], "app.py")):
+				# --> Note: already installed (by Starfetch or an earlier check); it only needs a restart
+				self.Set(State="Ready", Latest=Version)
+				return
+
+			if not str(Desktop.get("Url") or "").startswith(UpdateHost):
+				raise ValueError("the update link doesn't point at Starfetch's GitHub")
+
+			os.makedirs(OnlineDir(), exist_ok=True)
+			Target = os.path.join(OnlineDir(), f"Starfetch-{Version}.zip")
+			self.Set(State="Downloading", Latest=Version, Percent=0)
+			if not os.path.isfile(Target):
+				Temp = DownloadFile(Desktop["Url"], Target, lambda Done, Total: self.Set(Percent=int(Done * 100 / Total) if Total else 0))
+				Wanted = str(Desktop.get("Sha256") or "").lower()
+				if Wanted and FileSha(Temp) != Wanted:
+					os.remove(Temp)
+					raise ValueError("the download was damaged (its checksum didn't match)")
+
+				os.replace(Temp, Target)
+
+			self.Set(State="Installing")
+			Info = InspectPackage(Target)
+			if not Info.get("Ok"):
+				os.remove(Target)
+				raise ValueError(Info.get("Error") or "the package didn't pass its checks")
+
+			if ReadUpdateState().get("Version") != Version:
+				InstallPackageFiles(Target, Info)
+
+			self.Set(State="Ready", Latest=Version)
+		except Exception as Error:
+			self.Set(State="Error", Error=CleanError(str(Error)))
+
+	def Restart(self):
+		# --> Note: starts a fresh Starfetch Music (which loads the new version) and closes this one
+		Program, Args = MusicCommand()
+		Command = [Program, "--music"] if getattr(sys, "frozen", False) else [Program, os.path.join(SourceDir, "app.py"), "--music"]
+		Window = MusicHandler.Window
+
+		def Go():
+			time.sleep(0.4)
+			if MusicHandler.Server:
+				MusicHandler.Server.shutdown()
+				MusicHandler.Server.server_close()
+
+			subprocess.Popen(Command, creationflags=NoWindow())
+			try:
+				if Window:
+					Window.destroy()
+			finally:
+				os._exit(0)
+
+		threading.Thread(target=Go, daemon=True).start()
+
+
 def MusicUiFolder():
 	for Folder in (os.path.join(SourceDir, "ui"), os.path.join(BundleDir, "ui")):
 		if os.path.isfile(os.path.join(Folder, "music.html")):
@@ -6520,6 +6631,7 @@ def StartMusicServers(Headless=False):
 	Sync = MusicSync(Library)
 	MusicHandler.Library = Library
 	MusicHandler.Sync = Sync
+	MusicHandler.Updater = MusicUpdater()
 	MusicHandler.Discord = DiscordPresence(Library)
 	MusicHandler.Token = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii").rstrip("=")
 	MusicHandler.Folder = MusicUiFolder()
@@ -6529,9 +6641,22 @@ def StartMusicServers(Headless=False):
 		Server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MusicHandler)
 
 	Server.daemon_threads = True
+	MusicHandler.Server = Server
 	threading.Thread(target=Server.serve_forever, daemon=True).start()
 	Sync.Start()
 	Library.ScanLater()
+
+	def CheckLater():
+		time.sleep(20)
+		try:
+			if LoadSettings()[0].get("AutoUpdate", True) and OnlineUpdates:
+				MusicHandler.Updater.Check()
+		except Exception:
+			pass
+
+	if not Headless:
+		threading.Thread(target=CheckLater, daemon=True).start()
+
 	return Library, Sync, Server.server_address[1]
 
 

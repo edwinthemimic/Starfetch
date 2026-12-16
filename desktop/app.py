@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.4"
+AppVersion = "1.12.5"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -63,6 +63,25 @@ GalleryZipPath = os.path.join(DataDir, "gallery-dl.zip")
 GalleryPypiUrl = "https://pypi.org/pypi/gallery-dl/json"
 SourceDir = os.path.dirname(os.path.abspath(__file__))
 BundleDir = getattr(sys, "_MEIPASS", SourceDir)
+# --> Note: what was started (launcher.py when run from source), remembered so restarts go back through it
+LaunchScript = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+LauncherNote = os.path.join(DataDir, "launcher-path.txt")
+if os.path.basename(LaunchScript).lower() == "launcher.py":
+	try:
+		os.makedirs(DataDir, exist_ok=True)
+		with open(LauncherNote, "w", encoding="utf-8") as Note:
+			Note.write(LaunchScript)
+	except OSError:
+		pass
+else:
+	try:
+		with open(LauncherNote, encoding="utf-8") as Note:
+			Remembered = Note.read().strip()
+
+		if os.path.isfile(Remembered):
+			LaunchScript = Remembered
+	except OSError:
+		pass
 UiPath = os.path.join(SourceDir, "ui", "index.html")
 if not os.path.isfile(UiPath):
 	UiPath = os.path.join(BundleDir, "ui", "index.html")
@@ -6635,8 +6654,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 				Lib.Sync["PcName"] = (Asked.get("Name") or "").strip()[:60] or Lib.Sync["PcName"]
 				Lib.SaveSync()
 		elif Path == "/api/open-starfetch":
-			Command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, os.path.join(SourceDir, "app.py")]
-			subprocess.Popen(Command, creationflags=NoWindow())
+			subprocess.Popen(StartCommand(False), creationflags=NoWindow())
 		else:
 			self.Reply(404, {})
 			return
@@ -6712,7 +6730,7 @@ class MusicUpdater:
 	def Restart(self):
 		# --> Note: starts a fresh Starfetch Music (which loads the new version) and closes this one
 		Program, Args = MusicCommand()
-		Command = [Program, "--music"] if getattr(sys, "frozen", False) else [Program, os.path.join(SourceDir, "app.py"), "--music"]
+		Command = StartCommand(True)
 		Window = MusicHandler.Window
 
 		def Go():
@@ -6791,21 +6809,29 @@ def MusicIconPath():
 	return Stable if os.path.isfile(Stable) else None
 
 
-def MusicCommand():
-	# --> Note: the same program started with --music; when running from source, pythonw keeps a console window away
+def StartCommand(Music):
+	# --> Note: always starts through the launcher, which picks the newest installed version. Starting a version's own app.py
+	# --> Note: directly (as 1.12.4 and earlier did when run from source) kept reopening that one version forever
+	Extra = ["--music"] if Music else []
 	if getattr(sys, "frozen", False):
-		return sys.executable, "--music"
+		return [sys.executable] + Extra
 
 	Quiet = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-	return (Quiet if os.path.isfile(Quiet) else sys.executable), f'"{os.path.join(SourceDir, "app.py")}" --music'
+	Python = Quiet if os.path.isfile(Quiet) else sys.executable
+	Launcher = LaunchScript if os.path.basename(LaunchScript).lower() == "launcher.py" and os.path.isfile(LaunchScript) else os.path.join(BundleDir, "launcher.py")
+	if not os.path.isfile(Launcher):
+		Launcher = os.path.join(SourceDir, "app.py")
+
+	return [Python, Launcher] + Extra
+
+
+def MusicCommand():
+	Command = StartCommand(True)
+	return Command[0], " ".join(f'"{Part}"' for Part in Command[1:])
 
 
 def OpenMusicApp():
-	Program, Args = MusicCommand()
-	if getattr(sys, "frozen", False):
-		subprocess.Popen([Program, "--music"], creationflags=NoWindow())
-	else:
-		subprocess.Popen([Program, os.path.join(SourceDir, "app.py"), "--music"], creationflags=NoWindow())
+	subprocess.Popen(StartCommand(True), creationflags=NoWindow())
 
 
 def MakeMusicShortcuts(Force=False):
@@ -6821,7 +6847,8 @@ def MakeMusicShortcuts(Force=False):
 		Made = ""
 
 	# --> Note: made again once by 1.12, which adds the Starfetch shortcut next to Starfetch Music's
-	if Made and ParseVersion(Made) >= ParseVersion("1.12.0") and not Force:
+	# --> Note: made again by 1.12.5, whose shortcuts go through the launcher so they always open the newest version
+	if Made and ParseVersion(Made) >= ParseVersion("1.12.5") and not Force:
 		return True
 
 	Program, Args = MusicCommand()
@@ -6835,7 +6862,8 @@ def MakeMusicShortcuts(Force=False):
 		"$Main.TargetPath = $env:SF_MAIN; $Main.Arguments = $env:SF_MAINARGS; $Main.WorkingDirectory = $env:SF_DIR; $Main.Description = 'Starfetch'; $Main.Save() } }"
 	)
 	# --> Note: Starfetch gets the same pair of shortcuts, so both apps are in the Start menu and on the desktop side by side
-	Main, MainArgs = (sys.executable, "") if getattr(sys, "frozen", False) else (Program, f'"{os.path.join(SourceDir, "app.py")}"')
+	MainCommand = StartCommand(False)
+	Main, MainArgs = MainCommand[0], " ".join(f'"{Part}"' for Part in MainCommand[1:])
 	Env = dict(os.environ, SF_TARGET=Program, SF_ARGS=Args, SF_DIR=os.path.dirname(Program), SF_ICON=MusicIconPath() or "", SF_MAIN=Main, SF_MAINARGS=MainArgs)
 	try:
 		Result = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", Script], env=Env, capture_output=True, timeout=60, creationflags=NoWindow())
@@ -6898,6 +6926,7 @@ def MusicMain():
 	except Exception:
 		pass
 
+	threading.Thread(target=MakeMusicShortcuts, daemon=True).start()
 	if os.name == "nt":
 		try:
 			ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Starfetch.Music")

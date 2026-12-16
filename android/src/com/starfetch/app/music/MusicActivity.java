@@ -1765,7 +1765,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Form.setOrientation(LinearLayout.VERTICAL);
 		Form.setPadding(Dp(16), Dp(14), Dp(16), 0);
 		Form.addView(Look.Text(this, "Add music", 26, Color.WHITE, 800));
-		TextView About = Look.Text(this, "Paste a link to a song, album or playlist. Starfetch saves it as MP3s with cover art, album and artist.", 14, Muted, 450);
+		TextView About = Look.Text(this, "Paste a link to a song, album or playlist.", 14, Muted, 450);
 		About.setLineSpacing(Dp(3), 1);
 		About.setPadding(0, Dp(10), 0, Dp(16));
 		Form.addView(About);
@@ -1810,7 +1810,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Card.addView(Buttons);
 		Form.addView(Card);
 
-		TextView Where = Look.Text(this, "Works with YouTube, YouTube Music, SoundCloud, Bandcamp and more. Spotify and Apple Music can't be downloaded; find the album on YouTube Music instead. Saved to Download/Starfetch/Music.", 12.5f, Look.Faint, 450);
+		TextView Where = Look.Text(this, "YouTube, SoundCloud, Bandcamp and more. Not Spotify or Apple Music. Saved to Download/Starfetch/Music.", 12.5f, Look.Faint, 450);
 		Where.setLineSpacing(Dp(2), 1);
 		Where.setPadding(Dp(4), Dp(12), Dp(4), Dp(4));
 		Form.addView(Where);
@@ -2642,13 +2642,10 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		LinearLayout Top = new LinearLayout(this);
 		Top.setGravity(Gravity.CENTER_VERTICAL);
 		Top.setPadding(0, Dp(12), 0, 0);
-		Top.addView(Look.Text(this, "Crossfade", 16, Color.WHITE, 650), new LinearLayout.LayoutParams(0, -2, 1));
+		Top.addView(Titled("Crossfade", "Each song fades into the next. Off plays them back to back.", 16), new LinearLayout.LayoutParams(0, -2, 1));
 		TextView Value = Look.Text(this, "", 14, Accent, 700);
 		Top.addView(Value);
 		Box.addView(Top);
-		TextView About = Look.Text(this, "Each song fades into the next, like Spotify. Off plays them back to back.", 13, Muted, 450);
-		About.setPadding(0, Dp(6), 0, Dp(6));
-		Box.addView(About);
 		SeekBar Fade = new SeekBar(this);
 		Fade.setMax(12);
 		Fade.setProgress(Music.CrossfadeMs / 1000);
@@ -2658,9 +2655,9 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Value.setText(Music.CrossfadeMs == 0 ? "Off" : Music.CrossfadeMs / 1000 + " s");
 		Fade.setOnSeekBarChangeListener(new FadeWatcher(this, Value));
 		Box.addView(Fade, new LinearLayout.LayoutParams(-1, -2));
-		Box.addView(Toggle("Gapless playback", "No silence between songs when crossfade is off or a song is too short to blend", Music.Gapless, On -> Music.SetGapless(On)));
-		Box.addView(Toggle("Soft pause", "Fades the music out and back in when you pause and play", Music.SoftPause, On -> Music.SetSoftPause(On)));
-		Box.addView(Toggle("Previous restarts the song first", "Off: Previous always goes to the song before. On: it rewinds a song that's past 3 seconds, and a second press goes back", Music.RestartFirst, On -> Music.SetRestartFirst(On)));
+		Box.addView(Toggle("Gapless playback", "No silence between songs.", Music.Gapless, On -> Music.SetGapless(On)));
+		Box.addView(Toggle("Soft pause", "Fades out and in when you pause and play.", Music.SoftPause, On -> Music.SetSoftPause(On)));
+		Box.addView(Toggle("Previous restarts the song first", "On: Previous rewinds a song past 3 seconds; press again to go back.", Music.RestartFirst, On -> Music.SetRestartFirst(On)));
 		Page.addView(Box);
 
 		Page.addView(Heading("Theme"));
@@ -2679,8 +2676,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		HiddenRow.setPadding(0, Dp(12), 0, Dp(4));
 		LinearLayout HiddenWords = new LinearLayout(this);
 		HiddenWords.setOrientation(LinearLayout.VERTICAL);
-		HiddenWords.addView(Look.Text(this, "Removed songs", 16, Color.WHITE, 650));
-		TextView HiddenAbout = Look.Text(this, Lists.Hidden.isEmpty() ? "Nothing removed. Songs you remove from the library stay out of it, even when they're still on your phone." : Count(Lists.Hidden.size()) + " kept out of your library. Tap to bring them back.", 13, Muted, 450);
+		HiddenWords.addView(Titled("Removed songs", "Removed songs stay out of the library. The files aren't deleted.", 16));
+		TextView HiddenAbout = Look.Text(this, Lists.Hidden.isEmpty() ? "None." : Count(Lists.Hidden.size()) + " removed. Tap to bring back.", 13, Muted, 450);
 		HiddenAbout.setPadding(0, Dp(4), Dp(12), 0);
 		HiddenWords.addView(HiddenAbout);
 		HiddenRow.addView(HiddenWords, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2714,9 +2711,6 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Buttons.addView(Look.Gap(this, 10, 1));
 		Buttons.addView(Update);
 		Facts.addView(Buttons);
-		TextView Where = Look.Text(this, "Starfetch also checks by itself every few hours when it opens, and installs new versions from github.com/acecriticemail-ai/Starfetch.", 12.5f, Look.Faint, 450);
-		Where.setPadding(0, Dp(16), 0, 0);
-		Facts.addView(Where);
 		Page.addView(Facts);
 		Again.setOnClickListener(Target -> CheckLatest(Latest, Verdict, Update));
 		Update.setOnClickListener(Target -> {
@@ -2739,9 +2733,15 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 		ScrollView Scroller = new ScrollView(this);
 		LinearLayout Page = PageStart(Scroller, "Remix");
-		TextView Intro = Look.Text(this, "The instrumental from one song with the vocals from another. An AI model separates the vocals from the music on your phone, then the vocals are sped up or slowed down to the instrumental's BPM (without changing their pitch) and lined up on its beat.", 13.5f, Muted, 450);
+		TextView Intro = Look.Text(this, "One song's instrumental with another's vocals, matched to its BPM.", 13.5f, Muted, 450);
 		Intro.setPadding(Dp(20), Dp(2), Dp(20), Dp(14));
-		Page.addView(Intro);
+		LinearLayout IntroRow = new LinearLayout(this);
+		IntroRow.setGravity(Gravity.CENTER_VERTICAL);
+		IntroRow.setPadding(Dp(20), Dp(2), Dp(20), Dp(14));
+		Intro.setPadding(0, 0, 0, 0);
+		IntroRow.addView(Intro, new LinearLayout.LayoutParams(0, -2, 1));
+		IntroRow.addView(InfoDot("Remix", "An AI model splits vocals from music on your phone. The vocals are re-timed to the instrumental's BPM (same pitch) and lined up on its beat. Split songs are kept, so remixing them again is quick.\n\nUses Spleeter (Deezer) and UVR's MDX-Net, run with sherpa-onnx."));
+		Page.addView(IntroRow);
 		if (Remix.CanSeparate(this)) {
 			RemixQuality = new LinearLayout(this);
 			RemixQuality.setOrientation(LinearLayout.VERTICAL);
@@ -2813,9 +2813,6 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		RemixResult = new LinearLayout(this);
 		RemixResult.setOrientation(LinearLayout.VERTICAL);
 		Page.addView(RemixResult);
-		TextView Note = Look.Text(this, "Separated songs are kept, so remixing a song again skips straight to the mix. Vocal separation uses Spleeter (Deezer) and UVR's MDX-Net, run with sherpa-onnx.", 12.5f, Look.Faint, 450);
-		Note.setPadding(Dp(20), Dp(18), Dp(20), 0);
-		Page.addView(Note);
 		FillPick(RemixBeatCard, RemixBeat);
 		FillPick(RemixVocalCard, RemixVocal);
 		RefreshRemix();
@@ -2858,8 +2855,8 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Row.addView(BestPill);
 		RemixQuality.addView(Row);
 		String About = Remix.Fast.equals(Now)
-				? "Spleeter: clean vocals in well under a minute per song. Some music can be heard faintly behind the voice."
-				: "MDX-Net: the cleanest vocals and instrumentals, but it can take a few minutes per song and needs about 1.2 GB of memory.";
+				? "Under a minute per song. Faint music may stay behind the voice."
+				: "Cleanest result. A few minutes per song, about 1.2 GB of memory.";
 		TextView Under = Look.Text(this, About, 12.5f, Muted, 450);
 		Under.setPadding(0, Dp(6), 0, 0);
 		RemixQuality.addView(Under);
@@ -3108,7 +3105,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 		SyncArea.removeAllViews();
 		if (!Sync.Paired(this)) {
-			TextView About = Look.Text(this, "Keep songs, liked songs, playlists, edited details and removed songs the same here and in Starfetch Music on your PC. It works over your own Wi-Fi, nothing goes online.", 13, Muted, 450);
+			TextView About = Look.Text(this, "Keep your music the same here and on your PC, over Wi-Fi.", 13, Muted, 450);
 			About.setPadding(0, Dp(10), 0, Dp(12));
 			SyncArea.addView(About);
 			if (!Sync.Problem.isEmpty()) {
@@ -3167,10 +3164,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		});
 		Buttons.addView(Forget);
 		SyncArea.addView(Buttons);
-		SyncArea.addView(Toggle("Copy every song", "Off: only songs you send go across (Send to PC in a song's menu, or Send to your phone on the PC). Likes, playlists and edits still sync.", Sync.AllSongs(this), On -> Sync.SetAllSongs(this, On)));
-		TextView Note = Look.Text(this, "Syncs by itself when you open Starfetch Music on Wi-Fi. Starfetch Music has to be open on the PC. Songs from the PC are saved in Download/Starfetch/Music.", 12.5f, Look.Faint, 450);
-		Note.setPadding(0, Dp(12), 0, 0);
-		SyncArea.addView(Note);
+		SyncArea.addView(Toggle("Copy every song", "Off: only songs you send go across (Send to PC in a song's menu). Likes, playlists and edits sync either way.\n\nSyncs when the app opens on Wi-Fi, with Starfetch Music open on the PC. PC songs go to Download/Starfetch/Music.", Sync.AllSongs(this), On -> Sync.SetAllSongs(this, On)));
 	}
 
 	private void PairSheet() {
@@ -3194,7 +3188,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			if (Found.getParent() == null) return;
 
 			Found.removeAllViews();
-			Status.setText(Pcs.isEmpty() ? "No PC found. Open Starfetch Music on your PC, check both are on the same Wi-Fi, and that Windows allowed Starfetch on private networks." : "Tap your PC:");
+			Status.setText(Pcs.isEmpty() ? "No PC found. Open Starfetch Music on the PC, on the same Wi-Fi." : "Tap your PC:");
 			for (SyncClient.Pc Pc : Pcs) {
 				LinearLayout Row = new LinearLayout(this);
 				Row.setGravity(Gravity.CENTER_VERTICAL);
@@ -3343,16 +3337,42 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		void Set(boolean On);
 	}
 
+	// --> Note: a title with a small "i" next to it; tapping the "i" shows the explanation
+	private LinearLayout Titled(String Title, String About, float Size) {
+		LinearLayout Line = new LinearLayout(this);
+		Line.setGravity(Gravity.CENTER_VERTICAL);
+		Line.addView(Look.Text(this, Title, Size, Color.WHITE, 650));
+		if (About != null && !About.isEmpty()) Line.addView(InfoDot(Title, About));
+		return Line;
+	}
+
+	private TextView InfoDot(String Title, String About) {
+		TextView Dot = Look.Text(this, "i", 11, Muted, 700);
+		Dot.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD_ITALIC));
+		Dot.setGravity(Gravity.CENTER);
+		GradientDrawable Ring = new GradientDrawable();
+		Ring.setShape(GradientDrawable.OVAL);
+		Ring.setStroke(Dp(1), Look.Line);
+		Dot.setBackground(Ring);
+		LinearLayout.LayoutParams Spot = new LinearLayout.LayoutParams(Dp(20), Dp(20));
+		Spot.leftMargin = Dp(8);
+		Dot.setLayoutParams(Spot);
+		Dot.setContentDescription("About " + Title);
+		Dot.setOnClickListener(Target -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+				.setTitle(Title)
+				.setMessage(About)
+				.setPositiveButton("OK", null)
+				.show());
+		return Dot;
+	}
+
 	private View Toggle(String Title, String About, boolean On, Flip Then) {
 		LinearLayout Row = new LinearLayout(this);
 		Row.setGravity(Gravity.CENTER_VERTICAL);
 		Row.setPadding(0, Dp(14), 0, Dp(4));
 		LinearLayout Words = new LinearLayout(this);
 		Words.setOrientation(LinearLayout.VERTICAL);
-		Words.addView(Look.Text(this, Title, 16, Color.WHITE, 650));
-		TextView Under = Look.Text(this, About, 13, Muted, 450);
-		Under.setPadding(0, Dp(4), Dp(12), 0);
-		Words.addView(Under);
+		Words.addView(Titled(Title, About, 16));
 		Row.addView(Words, new LinearLayout.LayoutParams(0, -2, 1));
 		android.widget.Switch Switch = new android.widget.Switch(this);
 		Switch.setChecked(On);

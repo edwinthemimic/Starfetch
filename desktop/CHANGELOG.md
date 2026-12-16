@@ -1,5 +1,12 @@
 # Starfetch changes
 
+## 1.12.5
+- Fixed: when Starfetch runs from Run.bat, Restart now (and the Starfetch / Starfetch Music shortcuts) kept reopening the old version even after an update installed. They now always start the newest installed version. The shortcuts are remade the first time 1.12.5 opens.
+- Settings explanations are shorter, with the details behind small "i" buttons.
+
+## 1.18.2 (Android)
+- Settings, Remix and Add music texts are shorter, with the details behind small "i" buttons.
+
 ## 1.12.4
 - Discord settings now say exactly what goes online: the song title and artist when a cover is looked up, and the cover picture only if Use my own covers is on.
 

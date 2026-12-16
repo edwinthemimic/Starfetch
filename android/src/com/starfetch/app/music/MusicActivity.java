@@ -715,7 +715,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Item.Kind = "Playlist";
 		Item.Name = Entry.Name;
 		Item.Items = Songs.Resolve(Entry.Paths);
-		Item.Sub = "Playlist · " + Count(Item.Items.size());
+		Item.Sub = "Playlist - " + Count(Item.Items.size());
 		Item.Key = Entry.Id;
 		Item.Entry = Entry;
 		return Item;
@@ -736,7 +736,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Item.Kind = "Liked";
 		Item.Name = "Liked songs";
 		Item.Items = Songs.Resolve(Lists.Liked);
-		Item.Sub = "Playlist · " + Count(Item.Items.size());
+		Item.Sub = "Playlist - " + Count(Item.Items.size());
 		Item.Key = "Liked";
 		return Item;
 	}
@@ -854,7 +854,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		}
 
 		String Kind = Item.Kind.equals("Liked") ? "Playlist" : Item.Kind;
-		TextView Meta = Look.Line(this, Kind + " · " + Count(Item.Items.size()) + (Item.Items.isEmpty() ? "" : " · " + Library.LengthText(Item.Items)), 13, Muted, 500);
+		TextView Meta = Look.Line(this, Kind + " - " + Count(Item.Items.size()) + (Item.Items.isEmpty() ? "" : " - " + Library.LengthText(Item.Items)), 13, Muted, 500);
 		Meta.setPadding(Dp(16), Dp(6), Dp(16), 0);
 		Head.addView(Meta);
 
@@ -896,7 +896,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			int Position = Index;
 			Entry Row = SongEntry(Track, () -> Play(Item, Position, false), Item);
 			if (Numbered) Row.Number = Track.Track > 0 ? Track.Track : Index + 1;
-			if (Numbered) Row.Sub = Track.Artist + (Track.Duration > 0 ? " · " + Song.Time(Track.Duration) : "");
+			if (Numbered) Row.Sub = Track.Artist + (Track.Duration > 0 ? " - " + Song.Time(Track.Duration) : "");
 			Tracks.add(Row);
 		}
 
@@ -1241,7 +1241,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Entry Row = new Entry();
 		Row.Title = Item.Title;
 		// --> Note: the song's length sits right after the artist's name
-		Row.Sub = Item.Artist + (Item.Duration > 0 ? " · " + Song.Time(Item.Duration) : "") + " · " + Item.Album;
+		Row.Sub = Item.Artist + (Item.Duration > 0 ? " - " + Song.Time(Item.Duration) : "") + " - " + Item.Album;
 		Row.Item = Item;
 		Row.From = From;
 		Row.Open = Open;
@@ -1251,7 +1251,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	private Entry SourceEntry(Source Item) {
 		Entry Row = new Entry();
 		Row.Title = Item.Name;
-		Row.Sub = Item.Kind.equals("Album") ? "Album · " + Item.Sub : Item.Sub;
+		Row.Sub = Item.Kind.equals("Album") ? "Album - " + Item.Sub : Item.Sub;
 		Row.Opens = Item;
 		Row.Open = () -> Open(Item);
 		return Row;
@@ -1414,7 +1414,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 	// --> Song menu <--
 	public void SongMenu(Song Item, Source From) {
 		boolean Liked = Lists.IsLiked(Item.Path);
-		Sheet Menu = new Sheet(this).Header(Item, R.drawable.ic_note, Item.Title, Item.Artist + " · " + Item.Album);
+		Sheet Menu = new Sheet(this).Header(Item, R.drawable.ic_note, Item.Title, Item.Artist + " - " + Item.Album);
 		Menu.Add(Liked ? R.drawable.ic_heart : R.drawable.ic_heart_outline, Liked ? "Remove from Liked songs" : "Add to Liked songs", () -> ToggleLike(Item));
 		Menu.Add(R.drawable.ic_playlist_add, "Add to playlist", () -> PickPlaylist(Collections.singletonList(Item)));
 		if (Sync.Paired(this) && Item.Id >= 0) {
@@ -2515,7 +2515,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 			return;
 		}
 
-		LyricsSource.setText(Words.Synced ? "Lyrics from " + Words.Source + " · tap to open" : "Lyrics from " + Words.Source + " · not timed to the song");
+		LyricsSource.setText(Words.Synced ? "Lyrics from " + Words.Source + " - tap to open" : "Lyrics from " + Words.Source + " - not timed to the song");
 		for (int Index = 0; Index < Words.Lines.size(); Index++) {
 			LyricText.Line Line = Words.Lines.get(Index);
 			String Text = Line.Text.isEmpty() ? (Words.Synced ? "♪" : " ") : Line.Text;
@@ -2699,7 +2699,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 		Page.addView(Heading("About"));
 		LinearLayout Facts = Group();
-		Facts.addView(Fact("Your version", com.starfetch.app.Updater.CurrentName(this) + "  ·  build " + com.starfetch.app.Updater.CurrentCode(this)));
+		Facts.addView(Fact("Your version", com.starfetch.app.Updater.CurrentName(this) + "  -  build " + com.starfetch.app.Updater.CurrentCode(this)));
 		LinearLayout LatestRow = Fact("Newest on GitHub", "Checking…");
 		TextView Latest = (TextView) ((LinearLayout) LatestRow.getChildAt(0)).getChildAt(1);
 		Facts.addView(LatestRow);
@@ -2913,7 +2913,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		Art.Into(Cover, Item, 160, R.drawable.ic_note);
 		((TextView) Words.getChildAt(1)).setText(Item.Title);
 		double Bpm = Remix.KnownBpm(this, Item);
-		String Extra = (Item.Duration > 0 ? " · " + Song.Time(Item.Duration) : "") + (Bpm > 0 ? " · " + Math.round(Bpm) + " BPM" : "");
+		String Extra = (Item.Duration > 0 ? " - " + Song.Time(Item.Duration) : "") + (Bpm > 0 ? " - " + Math.round(Bpm) + " BPM" : "");
 		((TextView) Words.getChildAt(2)).setText(Item.Artist + Extra);
 	}
 
@@ -2955,7 +2955,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 				Words.setOrientation(LinearLayout.VERTICAL);
 				Words.setPadding(Dp(12), 0, 0, 0);
 				Words.addView(Look.Line(this, Item.Title, 15, Color.WHITE, 550));
-				TextView Under = Look.Line(this, Item.Artist + (Item.Duration > 0 ? " · " + Song.Time(Item.Duration) : ""), 13, Muted, 450);
+				TextView Under = Look.Line(this, Item.Artist + (Item.Duration > 0 ? " - " + Song.Time(Item.Duration) : ""), 13, Muted, 450);
 				Under.setPadding(0, Dp(3), 0, 0);
 				Words.addView(Under);
 				Row.addView(Words, new LinearLayout.LayoutParams(0, -2, 1));
@@ -3013,7 +3013,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 
 		RemixMake.setText(Remix.Busy ? "Cancel" : "Make remix");
 		if (Remix.Busy) {
-			RemixStatus.setText(Remix.Step + (Remix.Progress >= 0 ? "  ·  " + Math.round(Remix.Progress * 100) + "%" : ""));
+			RemixStatus.setText(Remix.Step + (Remix.Progress >= 0 ? "  -  " + Math.round(Remix.Progress * 100) + "%" : ""));
 			RemixStatus.setTextColor(Muted);
 			RemixBar.setVisibility(View.VISIBLE);
 			RemixBar.setIndeterminate(Remix.Progress < 0);
@@ -3130,7 +3130,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 		State.setPadding(0, Dp(12), 0, Dp(6));
 		long Last = Sync.LastSync(this);
 		if (Sync.Busy) {
-			State.setText(Sync.Step + (Sync.Progress >= 0 ? "  ·  " + Math.round(Sync.Progress * 100) + "%" : ""));
+			State.setText(Sync.Step + (Sync.Progress >= 0 ? "  -  " + Math.round(Sync.Progress * 100) + "%" : ""));
 			State.setTextColor(Accent);
 		} else if (!Sync.Problem.isEmpty()) {
 			State.setText(Sync.Problem);
@@ -3327,7 +3327,7 @@ public class MusicActivity extends Activity implements Player.Listener, Download
 				return;
 			}
 
-			Latest.setText(Name + "  ·  build " + Code);
+			Latest.setText(Name + "  -  build " + Code);
 			if (Code > Mine) {
 				Verdict.setText("A newer version is out.");
 				Verdict.setTextColor(Accent);

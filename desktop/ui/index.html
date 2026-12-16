@@ -2016,13 +2016,13 @@ function ShowInfo() {
 	const JsLine = Info.Js ? `<span class="Good">${Escape(Info.Js)}</span><small>${Escape(Info.JsPath)}</small>` : `<span class="Bad">Not found</span><small>needed for YouTube</small>`;
 
 	const YtDlpLine = Info.YtDlp
-		? `${Escape(Info.YtDlp)}<small>${Escape(Info.YtDlpSource)}${Info.UpdateAvailable ? ` · ${Escape(Info.Latest)} available` : Info.Latest ? " · up to date" : ""}</small>`
+		? `${Escape(Info.YtDlp)}<small>${Escape(Info.YtDlpSource)}${Info.UpdateAvailable ? ` - ${Escape(Info.Latest)} available` : Info.Latest ? " - up to date" : ""}</small>`
 		: `<span class="Bad">Not installed</span><small>press Update yt-dlp</small>`;
 	const FfmpegLine = Info.Ffmpeg ? `<span class="Good">${Escape(Info.Ffmpeg)}</span><small>${Escape(Info.FfmpegPath)}</small>` : `<span class="Bad">Not found</span>`;
 	$("Facts").innerHTML = `
 		<dt>Starfetch</dt><dd>${Escape(Info.AppVersion)}</dd>
 		<dt>yt-dlp</dt><dd>${YtDlpLine}</dd>
-		<dt>gallery-dl</dt><dd>${Info.GalleryDl ? `${Escape(Info.GalleryDl)}<small>${Escape(Info.GalleryDlSource)} · used for X</small>` : `<span class="Bad">Not installed</span><small>press Update</small>`}</dd>
+		<dt>gallery-dl</dt><dd>${Info.GalleryDl ? `${Escape(Info.GalleryDl)}<small>${Escape(Info.GalleryDlSource)} - used for X</small>` : `<span class="Bad">Not installed</span><small>press Update</small>`}</dd>
 		<dt>ffmpeg</dt><dd>${FfmpegLine}</dd>
 		<dt>JavaScript runtime</dt><dd>${JsLine}</dd>
 		<dt>Certificates</dt><dd>${Info.Certificates ? Escape(Info.Certificates) : `<span class="Bad">Missing</span>`}<small>used for secure connections</small></dd>
@@ -2071,7 +2071,7 @@ function ItemStats(Item) {
 		const Count = Item.Files.length;
 		const Where = Item.Path ? Item.Path : "";
 		const Had = Item.Skipped ? `, skipped ${Item.Skipped} you already had` : "";
-		const Note = Item.Note ? `  ·  ${Item.Note}` : "";
+		const Note = Item.Note ? `  -  ${Item.Note}` : "";
 		if (Item.Scope === "Channel" && !Count) return (Item.Skipped ? `Nothing new. You already have all ${Item.Skipped}.` : "Nothing matched the options you picked.") + Note;
 		if (Item.Scope === "Channel") return `${Count} new video${Count === 1 ? "" : "s"} saved${Had}${Note}`;
 		if (Sites[Item.Kind]) return SiteSummary(Item) + Had + Note;
@@ -2085,7 +2085,7 @@ function ItemStats(Item) {
 	if (Item.Size) Parts.push(`of ${FormatBytes(Item.Size)}`);
 	if (Item.Speed) Parts.push(`${FormatBytes(Item.Speed)}/s`);
 	if (Item.Eta != null) Parts.push(`${FormatTime(Item.Eta)} left`);
-	return Parts.join("  ·  ") || "Working…";
+	return Parts.join("  -  ") || "Working…";
 }
 
 function RenderItem(Node, Item) {
@@ -2127,7 +2127,7 @@ function RenderItem(Node, Item) {
 
 	Node.querySelector(".ItemTitle").textContent = Title;
 	Node.querySelector(".ItemTitle").title = Item.Title || Item.Url;
-	Node.querySelector(".ItemSub").textContent = Sub.join("  ·  ");
+	Node.querySelector(".ItemSub").textContent = Sub.join("  -  ");
 	const Pill = Node.querySelector(".Pill");
 	Pill.dataset.s = Item.Status;
 	Pill.textContent = Item.Status === "Fetching info" ? "Starting" : Item.Status;
@@ -2138,7 +2138,7 @@ function RenderItem(Node, Item) {
 	const Stats = Node.querySelector(".ItemStats");
 	Stats.textContent = ItemStats(Item);
 	Stats.classList.toggle("Error", Item.Status === "Failed" || (Item.Status === "Done" && !!Item.Error));
-	if (Item.Status === "Done" && Item.Error) Stats.textContent += `  ·  ${Item.Error}`;
+	if (Item.Status === "Done" && Item.Error) Stats.textContent += `  -  ${Item.Error}`;
 	Node.querySelector(".ItemActions").innerHTML = ItemActions(Item);
 }
 
@@ -2247,7 +2247,7 @@ function RenderProgress(Progress) {
 		else if (Entry.Done) Parts.push(Bytes(Entry.Done));
 		if (Entry.Speed > 1024 && Known && Entry.Done < Entry.Total) Parts.push(`${Bytes(Entry.Speed)}/s`);
 		if (Known) Parts.push(`${Percent}%`);
-		Box.querySelector(".UpProgressNums").textContent = Parts.join("  ·  ") || "Working…";
+		Box.querySelector(".UpProgressNums").textContent = Parts.join("  -  ") || "Working…";
 		Box.querySelector(".Bar").classList.toggle("Busy", !Known);
 		Box.querySelector(".Fill").style.width = Known ? `${Percent}%` : "";
 	});
@@ -2307,7 +2307,7 @@ function DetectLinks() {
 	// --> Note: shows which sites the pasted links are from, and opens the options for the one with the most links
 	const Groups = SplitLinks(ReadLinks("Links"));
 	const Found = Object.entries(Groups).filter(([, Urls]) => Urls.length);
-	$("LinkSites").innerHTML = Found.map(([Kind, Urls]) => `<span>${Kind === "Video" ? Icon("youtube") : Sites[Kind].Logo}${Escape(SiteTabNames[Kind])}${Urls.length > 1 ? ` · ${Urls.length}` : ""}</span>`).join("");
+	$("LinkSites").innerHTML = Found.map(([Kind, Urls]) => `<span>${Kind === "Video" ? Icon("youtube") : Sites[Kind].Logo}${Escape(SiteTabNames[Kind])}${Urls.length > 1 ? ` - ${Urls.length}` : ""}</span>`).join("");
 	document.querySelectorAll("#SiteTabs [data-site]").forEach((Button) => (Button.querySelector(".Count").textContent = Groups[Button.dataset.site].length || ""));
 	if (!Found.length) {
 		SiteTabPicked = false;
@@ -2436,7 +2436,7 @@ function RenderHistory() {
 			<div class="Thumb">${Icon(Entry.Mode === "Audio" ? "music" : "video")}${Entry.Thumbnail ? `<img alt="" referrerpolicy="no-referrer" onerror="this.remove()" src="${Escape(Entry.Thumbnail)}">` : ""}</div>
 			<div class="ItemBody">
 				<div class="ItemTitle" title="${Escape(Entry.Path)}">${Escape(Entry.Title)}</div>
-				<div class="ItemSub">${Escape(FormatDate(Entry.Date))}  ·  ${Escape(HostOf(Entry.Url))}${Entry.Exists ? "" : `  ·  <span class="Missing">Moved or deleted</span>`}</div>
+				<div class="ItemSub">${Escape(FormatDate(Entry.Date))}  -  ${Escape(HostOf(Entry.Url))}${Entry.Exists ? "" : `  -  <span class="Missing">Moved or deleted</span>`}</div>
 			</div>
 			<div class="ItemActions">
 				${Entry.Exists && IsVideoFile(Entry.Path) ? `<button class="Button Small Quiet" data-history="EditVideo" title="Open in the video editor">${Icon("video")}Edit video</button>` : ""}
@@ -2625,7 +2625,7 @@ function ShowSiteSignIns() {
 		const Since = (Info.SignedIn || {})[Kind];
 		const Badge = $(`${Site.Prefix}SignBadge`);
 		Badge.className = Since ? "XSign On" : "XSign";
-		Badge.innerHTML = Since ? `<span class="Dot"></span>Signed in to ${Site.Short}` : `<span class="Dot"></span>Not signed in · <a data-signin="${Kind}">Sign in to ${Site.Short}</a>`;
+		Badge.innerHTML = Since ? `<span class="Dot"></span>Signed in to ${Site.Short}` : `<span class="Dot"></span>Not signed in - <a data-signin="${Kind}">Sign in to ${Site.Short}</a>`;
 		$(`${Site.Prefix}Status`).textContent = Since ? `Signed in since ${Since}` : "Not signed in";
 		$(`${Site.Prefix}Status`).style.color = Since ? "var(--Good)" : "var(--Muted)";
 		document.querySelector(`#SiteSignIns [data-signin="${Kind}"]`).textContent = Since ? "Sign in again" : `Sign in to ${Site.Short}`;
@@ -2769,7 +2769,7 @@ function RenderTrim() {
 	const All = Used.reduce((Sum, Frame) => Sum + Number(Frame.Delay || 0), 0) / 100;
 	const Length = Kept.reduce((Sum, Frame) => Sum + Number(Frame.Delay || 0), 0) / 100;
 	const From = Kept.length ? Used.slice(0, Used.indexOf(Kept[0])).reduce((Sum, Frame) => Sum + Number(Frame.Delay || 0), 0) / 100 : 0;
-	$("GifTrimText").innerHTML = Full ? `Drag the ends to trim · <b>${All.toFixed(2)} s</b>` : `${TrimLabel(From)} → ${TrimLabel(From + Length)} · <b>${Length.toFixed(2)} s</b> of ${All.toFixed(2)} s`;
+	$("GifTrimText").innerHTML = Full ? `Drag the ends to trim - <b>${All.toFixed(2)} s</b>` : `${TrimLabel(From)} → ${TrimLabel(From + Length)} - <b>${Length.toFixed(2)} s</b> of ${All.toFixed(2)} s`;
 	$("GifTrimReset").hidden = Full;
 	$("GifTrimBox").hidden = GifUsed().length < 2;
 }
@@ -3053,7 +3053,7 @@ async function RenderGifLinks(Jobs) {
 	const Rows = Jobs.map((Job) => {
 		const Failed = Job.Status === "Failed" || Job.Status === "Cancelled";
 		const Known = Job.Percent != null && !Failed;
-		const State = Failed ? (Job.Status === "Cancelled" ? "Stopped." : Job.Error || "Didn't work.") + (Job.SignIn ? " Sign in on that site's page in Starfetch, then try again." : "") : Job.Ready ? "Adding frames…" : Job.Status === "Queued" ? "Waiting…" : Job.Step || (Known ? `Downloading · ${Math.round(Job.Percent)}%` : Job.Status === "Fetching info" ? "Looking at the link…" : Job.Status);
+		const State = Failed ? (Job.Status === "Cancelled" ? "Stopped." : Job.Error || "Didn't work.") + (Job.SignIn ? " Sign in on that site's page in Starfetch, then try again." : "") : Job.Ready ? "Adding frames…" : Job.Status === "Queued" ? "Waiting…" : Job.Step || (Known ? `Downloading - ${Math.round(Job.Percent)}%` : Job.Status === "Fetching info" ? "Looking at the link…" : Job.Status);
 		return `
 			<div class="GifLinkJob${Failed ? " Failed" : ""}" data-link="${Job.Id}">
 				<div class="Site">${Escape(SiteBadge(Job))}</div>
@@ -3223,7 +3223,7 @@ function RenderGif() {
 	const Kept = new Set(GifActive());
 	$("GifGrid").innerHTML = !Gif.ShowFrames ? "" : Gif.Frames.map((Frame, Index) => `
 		<div class="Frame${Frame.Skip ? " Skipped" : ""}${!Frame.Skip && !Kept.has(Frame) ? " Trimmed" : ""}${Gif.Selected.has(Frame.Key) ? " Selected" : ""}" draggable="true" data-index="${Index}">
-			<div class="FrameThumb Checker" title="${Escape(Frame.Name)} · ${Frame.Width} × ${Frame.Height}">
+			<div class="FrameThumb Checker" title="${Escape(Frame.Name)} - ${Frame.Width} × ${Frame.Height}">
 				<img src="${Gif.Thumbs.get(Frame.Id)}" alt="" loading="lazy"><span class="FrameNumber">${Index + 1}</span><span class="FrameSkipTag">${Frame.Skip ? "Skipped" : "Trimmed"}</span>
 				<div class="FrameTools">
 					<button class="Button Small Square Quiet" data-frame="Copy" title="Duplicate">${Icon("copy")}</button>
@@ -3437,7 +3437,7 @@ function RestartPreview() {
 function TickPreview() {
 	const Active = GifActive();
 	const Total = Active.reduce((Sum, Frame) => Sum + Number(Frame.Delay || 0), 0) / 100;
-	$("GifPreviewInfo").textContent = Active.length ? `Preview  ·  ${Active.length} frame${Active.length === 1 ? "" : "s"}  ·  ${Total.toFixed(2)} s${$("GifCrossfade").checked ? "  ·  crossfades not shown" : ""}` : "No frames to play";
+	$("GifPreviewInfo").textContent = Active.length ? `Preview  -  ${Active.length} frame${Active.length === 1 ? "" : "s"}  -  ${Total.toFixed(2)} s${$("GifCrossfade").checked ? "  -  crossfades not shown" : ""}` : "No frames to play";
 	if (!Active.length) {
 		$("GifPreview").removeAttribute("src");
 		return;
@@ -4154,7 +4154,7 @@ function RenderEditTrim() {
 	const Times = EditTimes();
 	const Full = Start === 0 && End === Last;
 	const Length = Times[End + 1] - Times[Start];
-	$("EditTrimText").innerHTML = Full ? `Drag the ends to trim · <b>${State.Duration.toFixed(2)} s</b>, ${State.Frames} frames` : `${TrimLabel(Times[Start])} → ${TrimLabel(Times[End + 1])} · <b>${Length.toFixed(2)} s</b> · frames ${Start + 1}–${End + 1} of ${State.Frames}`;
+	$("EditTrimText").innerHTML = Full ? `Drag the ends to trim - <b>${State.Duration.toFixed(2)} s</b>, ${State.Frames} frames` : `${TrimLabel(Times[Start])} → ${TrimLabel(Times[End + 1])} - <b>${Length.toFixed(2)} s</b> - frames ${Start + 1}–${End + 1} of ${State.Frames}`;
 	$("EditTrimReset").hidden = Full;
 	$("EditTrimApply").disabled = Full;
 }
@@ -4195,7 +4195,7 @@ function RenderVideoTrim() {
 	$("EditTrimFill").style.left = `${Start / Length * 100}%`;
 	$("EditTrimFill").style.right = `${(1 - End / Length) * 100}%`;
 	const Full = Start <= 0.005 && End >= Length - 0.005;
-	$("EditTrimText").innerHTML = Full ? `Drag the ends to trim · <b>${Length.toFixed(2)} s</b>` : `${TrimLabel(Start)} → ${TrimLabel(End)} · <b>${(End - Start).toFixed(2)} s</b> of ${Length.toFixed(2)} s`;
+	$("EditTrimText").innerHTML = Full ? `Drag the ends to trim - <b>${Length.toFixed(2)} s</b>` : `${TrimLabel(Start)} → ${TrimLabel(End)} - <b>${(End - Start).toFixed(2)} s</b> of ${Length.toFixed(2)} s`;
 	$("EditTrimReset").hidden = Full;
 	$("EditTrimApply").disabled = Full;
 }
@@ -4458,7 +4458,7 @@ function ShowPackage(Package) {
 	const Older = Package.Version && !NewerThan(Package.Version, UpdateState.Version);
 	const Problem = Package.Error || (Older ? `That package is version ${Package.Version}, and you already have ${UpdateState.Version}.` : "");
 	$("FoundTitle").textContent = Package.Version ? `Starfetch ${Package.Version} is ready to install` : "This file can't be installed";
-	$("FoundSub").textContent = [Package.Name, Package.Modified, `you have ${UpdateState.Version}`, Gif.Frames.length ? "frames in the GIF maker will be cleared" : ""].filter(Boolean).join("  ·  ");
+	$("FoundSub").textContent = [Package.Name, Package.Modified, `you have ${UpdateState.Version}`, Gif.Frames.length ? "frames in the GIF maker will be cleared" : ""].filter(Boolean).join("  -  ");
 	$("FoundNotes").innerHTML = Package.Notes && Package.Notes.length && !Problem ? `<li class="Head">What's new</li>${Package.Notes.map((Line) => `<li>${Escape(Line)}</li>`).join("")}` : "";
 	$("FoundError").hidden = !Problem;
 	$("FoundError").textContent = Problem;

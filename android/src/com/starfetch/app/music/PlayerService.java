@@ -109,7 +109,7 @@ public class PlayerService extends Service {
 		Notification.Builder Card = new Notification.Builder(this, Channel)
 				.setSmallIcon(R.drawable.ic_note)
 				.setContentTitle(Item.Title)
-				.setContentText(Item.Artist + " · " + Item.Album)
+				.setContentText(Item.Artist + " - " + Item.Album)
 				.setLargeIcon(Music.CurrentArt)
 				.setContentIntent(PendingIntent.getActivity(this, 0, Open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
 				.setDeleteIntent(Action(Close, 4))

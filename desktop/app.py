@@ -34,7 +34,7 @@ import webview
 
 # --> Config <--
 AppName = "Starfetch"
-AppVersion = "1.12.2"
+AppVersion = "1.12.3"
 YtDlpZipUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YtDlpReleaseApi = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 DenoUrl = "https://github.com/denoland/deno/releases/latest/download/deno-{}.zip"
@@ -2695,7 +2695,7 @@ class Api:
 		if self._SignInWindow:
 			return True
 
-		Window = webview.create_window(f"Sign in to {Site['Name']} · {AppName}", Site["Login"], width=540, height=780, background_color="#000000")
+		Window = webview.create_window(f"Sign in to {Site['Name']} - {AppName}", Site["Login"], width=540, height=780, background_color="#000000")
 		self._SignInWindow = Window
 		Window.events.closed += lambda: self._SignInClosed(Window)
 		threading.Thread(target=self._WatchSignIn, args=(Window, Kind), daemon=True).start()
@@ -5265,6 +5265,8 @@ class MusicLibrary:
 			"Duration": Info.get("Duration") or 0,
 			"Added": Info.get("Mtime") or 0,
 			"Art": bool(Fix.get("Cover") or Info.get("Cover")),
+			# --> Note: changes when the cover does, so the window shows the new picture instead of one it remembered
+			"ArtTag": (Fix.get("Cover") or "")[:10],
 			"Edited": bool(Fix),
 		}
 
@@ -6048,8 +6050,10 @@ class DiscordPresence:
 		self.Status = ""
 		self.Refused = ""
 		self.Plain = False
-		self.Covers = ReadJson(MusicPath("discord-covers.json"), {})
+		# --> Note: a fresh list in 1.12.3; the earlier one could hold covers matched by title alone
+		self.Covers = ReadJson(MusicPath("discord-covers-2.json"), {})
 		self.Looking = set()
+		self.Uploads = ReadJson(MusicPath("discord-uploads.json"), {})
 		self.Wake = threading.Event()
 		threading.Thread(target=self.Loop, daemon=True).start()
 
@@ -6071,7 +6075,7 @@ class DiscordPresence:
 				"details": Title if len(Title) >= 2 else Title + "\u200b",
 				"state": Artist if len(Artist) >= 2 else Artist + "\u200b",
 				"timestamps": {"start": Start},
-				"assets": {"large_text": f"Local files · {Song['Album']}"[:128] if Song.get("Album") and Song["Album"] != "Unknown album" else "Local files"},
+				"assets": {"large_text": f"Local files - {Song['Album']}"[:128] if Song.get("Album") and Song["Album"] != "Unknown album" else "Local files"},
 				# --> Note: your status line reads the song name rather than the Discord app's name
 				"status_display_type": 2,
 			}
@@ -6080,6 +6084,8 @@ class DiscordPresence:
 
 			if self.CoversOn():
 				Activity["_Find"] = (Title, Artist, Song.get("Album") or "")
+			if self.OwnCoversOn() and Song.get("Art"):
+				Activity["_Own"] = Song["Id"]
 
 			self.Want = Activity
 
@@ -6087,6 +6093,44 @@ class DiscordPresence:
 
 	def CoversOn(self):
 		return bool((self.Library.Setup.get("Discord") or {}).get("Covers", True))
+
+	def OwnCoversOn(self):
+		return bool((self.Library.Setup.get("Discord") or {}).get("OwnCovers", False))
+
+	def OwnCoverLater(self, Id):
+		# --> Note: opt-in: the song's own cover (the one you see in Starfetch Music) is put on Litterbox, a free temporary image host,
+		# --> Note: because Discord only shows pictures from the web. Only the picture goes up; links expire after 3 days and are made again
+		Picture = self.Library.ArtFile(Id)
+		if not Picture:
+			return ""
+
+		try:
+			Sha = FileSha(Picture)
+		except OSError:
+			return ""
+
+		Kept = self.Uploads.get(Sha) or {}
+		if Kept.get("Url") and Kept.get("Until", 0) > time.time():
+			return Kept["Url"]
+
+		if Sha not in self.Looking:
+			self.Looking.add(Sha)
+
+			def Upload():
+				try:
+					Url = UploadPicture(Picture)
+					if Url:
+						self.Uploads[Sha] = {"Url": Url, "Until": time.time() + 60 * 3600}
+						WriteJson(MusicPath("discord-uploads.json"), self.Uploads)
+				except Exception:
+					pass
+				finally:
+					self.Looking.discard(Sha)
+					self.Wake.set()
+
+			threading.Thread(target=Upload, daemon=True).start()
+
+		return ""
 
 	# --> Covers <--
 	def CoverLater(self, Title, Artist, Album):
@@ -6114,6 +6158,11 @@ class DiscordPresence:
 		if Key in self.Covers:
 			return self.Covers[Key]
 
+		# --> Note: a song with no artist in its tags can't be told apart from others with the same title, so it isn't looked up
+		if not Artist or Artist.strip().lower() in ("unknown artist", "unknown", "various artists", "various"):
+			self.Covers[Key] = ""
+			return ""
+
 		Found = ""
 		try:
 			Query = urllib.parse.urlencode({"term": f"{Artist} {Title}", "entity": "song", "limit": 10})
@@ -6125,7 +6174,7 @@ class DiscordPresence:
 
 		self.Covers[Key] = Found
 		if len(self.Covers) % 10 == 0:
-			WriteJson(MusicPath("discord-covers.json"), self.Covers)
+			WriteJson(MusicPath("discord-covers-2.json"), self.Covers)
 
 		return Found
 
@@ -6232,10 +6281,14 @@ class DiscordPresence:
 				if Want:
 					Activity = {Key: Value for Key, Value in Want.items() if Key != "_Find"}
 					Activity["assets"] = dict(Want["assets"])
-					if Want.get("_Find"):
+					Activity.pop("_Own", None)
+					# --> Note: your own cover first (when that's switched on), then the album art from Apple's catalog
+					Picture = self.OwnCoverLater(Want["_Own"]) if Want.get("_Own") else ""
+					if not Picture and Want.get("_Find"):
 						Picture = self.CoverLater(*Want["_Find"])
-						if Picture:
-							Activity["assets"]["large_image"] = Picture
+
+					if Picture:
+						Activity["assets"]["large_image"] = Picture
 
 					if self.Plain:
 						Activity.pop("status_display_type", None)
@@ -6260,20 +6313,50 @@ class DiscordPresence:
 				self.Status = "Discord isn't open on this PC"
 
 
+LitterboxApi = "https://litterbox.catbox.moe/resources/internals/api.php"
+
+
+def UploadPicture(Path):
+	# --> Note: a plain multipart upload to Litterbox; the answer is the picture's link (kept for 72 hours)
+	Boundary = uuid.uuid4().hex
+	with open(Path, "rb") as File:
+		Data = File.read()
+
+	Parts = []
+	for Name, Value in (("reqtype", "fileupload"), ("time", "72h")):
+		Parts.append(f"--{Boundary}\r\nContent-Disposition: form-data; name=\"{Name}\"\r\n\r\n{Value}\r\n".encode("utf-8"))
+
+	Parts.append(f"--{Boundary}\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"cover.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".encode("utf-8") + Data + b"\r\n")
+	Parts.append(f"--{Boundary}--\r\n".encode("utf-8"))
+	Request = urllib.request.Request(LitterboxApi, data=b"".join(Parts), method="POST", headers={"Content-Type": f"multipart/form-data; boundary={Boundary}", "User-Agent": f"{AppName}/{AppVersion}"})
+	with urllib.request.urlopen(Request, timeout=30) as Response:
+		Answer = Response.read().decode("utf-8", "replace").strip()
+
+	return Answer if Answer.startswith("https://") else ""
+
+
 def PickCover(Results, Title, Artist, Album):
 	# --> Note: picks the search result that's really this song (artist and title match), preferring the same album, at 600 by 600
 	def Plain(Text):
 		return re.sub(r"[^a-z0-9]+", "", re.sub(r"\(.*?\)|\[.*?\]|feat\..*$", "", (Text or "").lower()))
 
 	Best, Score = "", 0
+	if not Plain(Artist) or not Plain(Title):
+		return ""
+
 	for Item in Results:
-		Points = 0
-		if Plain(Item.get("artistName")) and (Plain(Artist) in Plain(Item.get("artistName")) or Plain(Item.get("artistName")) in Plain(Artist)):
-			Points += 2
+		# --> Note: both the artist and the title have to match, or a different song with the same name could lend its cover
+		Theirs = Plain(Item.get("artistName"))
+		if not Theirs or not (Plain(Artist) in Theirs or Theirs in Plain(Artist)):
+			continue
+
+		Points = 2
 		if Plain(Item.get("trackName")) == Plain(Title):
 			Points += 2
-		elif Plain(Title) and Plain(Title) in Plain(Item.get("trackName")):
+		elif Plain(Title) in Plain(Item.get("trackName")):
 			Points += 1
+		else:
+			continue
 		if Album and Plain(Item.get("collectionName")) == Plain(Album):
 			Points += 1
 		# --> Note: a live, remixed, karaoke or instrumental version loses to the original unless your song's title says it's one
@@ -6399,8 +6482,8 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			self.Reply(200, {
 				"Folders": Lib.Setup.get("Folders", []), "SyncFolder": Lib.SyncFolder(), "Version": AppVersion, "PcName": Lib.Sync["PcName"],
 				"Devices": Devices, "Code": Sync.Code if Sync.Code and time.time() < Sync.CodeUntil else None, "CodeLeft": max(0, int(Sync.CodeUntil - time.time())),
-				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(), "AllSongs": bool(Lib.Setup.get("SyncAllSongs", True)), "Theme": Lib.Setup.get("Theme", "Midnight"),
-				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Covers": MusicHandler.Discord.CoversOn(), "Status": MusicHandler.Discord.Status},
+				"SyncRunning": Sync.Running, "SyncProblem": Sync.Problem, "SyncNote": Sync.Note, "Ffmpeg": bool(Lib.Ffmpeg), "Addresses": LocalAddresses(), "Window": bool(MusicHandler.Window), "AllSongs": bool(Lib.Setup.get("SyncAllSongs", True)), "Theme": Lib.Setup.get("Theme", "Midnight"),
+				"Discord": {"On": MusicHandler.Discord.Settings()[0], "AppId": MusicHandler.Discord.Settings()[1], "Covers": MusicHandler.Discord.CoversOn(), "OwnCovers": MusicHandler.Discord.OwnCoversOn(), "Status": MusicHandler.Discord.Status},
 			})
 		elif Path == "/api/player":
 			self.Reply(200, Lib.Player)
@@ -6484,6 +6567,36 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			Kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
 			Picked = Window.create_file_dialog(Kind) if Window else None
 			Result["Folder"] = (Picked[0] if isinstance(Picked, (list, tuple)) else Picked) if Picked else None
+		elif Path == "/api/pickimage":
+			# --> Note: Windows' own Open dialog, through Starfetch (a file box inside the page doesn't open in this window)
+			Window = MusicHandler.Window
+			Kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
+			Picked = Window.create_file_dialog(Kind, file_types=("Pictures (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif)", "All files (*.*)")) if Window else None
+			Chosen = (Picked[0] if isinstance(Picked, (list, tuple)) else Picked) if Picked else None
+			Result["Path"] = None
+			if Chosen and os.path.isfile(Chosen):
+				if os.path.getsize(Chosen) > 25 * 1024 * 1024:
+					Result["Error"] = "That picture is too big (over 25 MB)."
+				else:
+					with open(Chosen, "rb") as File:
+						Data = File.read()
+
+					Kind = {b"\x89PNG": "image/png", b"GIF8": "image/gif", b"RIFF": "image/webp", b"BM": "image/bmp"}
+					Mime = next((Value for Key, Value in Kind.items() if Data.startswith(Key)), "image/jpeg")
+					Result["Path"] = Chosen
+					Result["Preview"] = f"data:{Mime};base64," + base64.b64encode(Data).decode("ascii")
+		elif Path == "/api/coverfile":
+			# --> Note: uses the chosen picture as the cover of one song or a whole album
+			Chosen = str(Asked.get("Path") or "")
+			if not os.path.isfile(Chosen) or os.path.getsize(Chosen) > 25 * 1024 * 1024:
+				self.Reply(400, {"Error": "That picture couldn't be read"})
+				return
+
+			with open(Chosen, "rb") as File:
+				Data = File.read()
+
+			for Id in Asked.get("Ids") or []:
+				Lib.Edit(Id, CoverBytes=Data)
 		elif Path == "/api/reveal":
 			Target = Lib.PathOf(Asked.get("Id"))
 			if Target:
@@ -6508,7 +6621,7 @@ class MusicHandler(http.server.BaseHTTPRequestHandler):
 			Song = next((Item for Item in Lib.Songs() if Item["Id"] == Asked.get("Id")), None) if Asked.get("Id") else None
 			MusicHandler.Discord.Show(Song, bool(Asked.get("Playing")), float(Asked.get("At") or 0), float(Asked.get("Length") or 0))
 		elif Path == "/api/discord":
-			Lib.Setup["Discord"] = {"On": bool(Asked.get("On")), "AppId": re.sub(r"\D", "", str(Asked.get("AppId") or ""))[:24], "Covers": bool(Asked.get("Covers", True))}
+			Lib.Setup["Discord"] = {"On": bool(Asked.get("On")), "AppId": re.sub(r"\D", "", str(Asked.get("AppId") or ""))[:24], "Covers": bool(Asked.get("Covers", True)), "OwnCovers": bool(Asked.get("OwnCovers", False))}
 			Lib.SaveSetup()
 			MusicHandler.Discord.Refresh()
 		elif Path == "/api/pair":

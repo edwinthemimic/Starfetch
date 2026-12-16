@@ -239,7 +239,7 @@
 		<nav class="Nav" id="Nav"></nav>
 		<div class="SideHead">Your library <button id="NewList" title="Create playlist"></button></div>
 		<div id="Lists"></div>
-		<div class="SideFoot"><button class="SyncPill" id="UpdatePill" style="display:none;color:var(--Accent)"><span class="Dot Good"></span><span id="UpdatePillText">Update ready · Restart</span></button><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button><button class="NavItem" id="StarfetchButton" title="Open Starfetch, the downloader"><img src="/ui/music-icon.png" style="width:22px;height:22px;filter:grayscale(1) brightness(1.6)" alt="">Open Starfetch</button></div>
+		<div class="SideFoot"><button class="SyncPill" id="UpdatePill" style="display:none;color:var(--Accent)"><span class="Dot Good"></span><span id="UpdatePillText">Update ready - Restart</span></button><button class="SyncPill" id="SyncPill"><span class="Dot" id="SyncDot"></span><span id="SyncText">Phone sync</span></button><button class="NavItem" id="SettingsButton"><span id="GearIcon"></span>Settings</button><button class="NavItem" id="StarfetchButton" title="Open Starfetch, the downloader"><img src="/ui/music-icon.png" style="width:22px;height:22px;filter:grayscale(1) brightness(1.6)" alt="">Open Starfetch</button></div>
 	</aside>
 	<main id="Main">
 		<div id="Top">
@@ -360,7 +360,7 @@ async function Api(Path, Body) {
 	if (!Answer.ok) throw new Error(`${Answer.status}`);
 	return Answer.json();
 }
-const ArtUrl = Id => `/art/${Id}?t=${encodeURIComponent(Token)}`;
+const ArtUrl = Id => `/art/${Id}?t=${encodeURIComponent(Token)}&v=${Lib.ById.get(Id)?.ArtTag || ""}`;
 const AudioUrl = Id => `/audio/${Id}?t=${encodeURIComponent(Token)}`;
 
 function Toast(Text, Bad) {
@@ -393,7 +393,7 @@ async function LoadLibrary() {
 function Albums() {
 	const Groups = new Map();
 	for (const Song of Lib.Songs) {
-		const Key = (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase();
+		const Key = (Song.Album + "||" + Song.AlbumArtist).toLowerCase();
 		if (!Groups.has(Key)) Groups.set(Key, { Key, Name: Song.Album, Artist: Song.AlbumArtist, Songs: [] });
 		Groups.get(Key).Songs.push(Song);
 	}
@@ -419,6 +419,7 @@ function Artists() {
 // --> Pages and history <--
 let Here = { Kind: "Home" };
 let Phones = [];
+let MusicWindow = true;
 const Past = [], Ahead = [];
 function Go(Place, Remember = true) {
 	if (Remember) {
@@ -446,11 +447,11 @@ function BuildSide() {
 	const Items = [["Home", "Home", "Home"], ["Songs", "Songs", "Songs"], ["Albums", "Album", "Albums"], ["Artists", "Artist", "Artists"]];
 	$("Nav").innerHTML = Items.map(([Kind, IconName, Label]) => `<button class="NavItem${Here.Kind === Kind ? " On" : ""}" data-kind="${Kind}">${Icon(IconName)}${Label}</button>`).join("");
 	$("Nav").querySelectorAll("button").forEach(Button => Button.onclick = () => Go({ Kind: Button.dataset.kind }));
-	const Rows = [`<button class="ListItem${Here.Kind === "Liked" ? " On" : ""}" data-kind="Liked"><span class="Tile Liked">${Icon("Heart", 20)}</span><span class="Words"><div class="Name">Liked Songs</div><div class="Sub">Playlist · ${Count(Lib.Liked.length, "song")}</div></span></button>`];
+	const Rows = [`<button class="ListItem${Here.Kind === "Liked" ? " On" : ""}" data-kind="Liked"><span class="Tile Liked">${Icon("Heart", 20)}</span><span class="Words"><div class="Name">Liked Songs</div><div class="Sub">Playlist - ${Count(Lib.Liked.length, "song")}</div></span></button>`];
 	for (const List of Lib.Playlists) {
 		const First = List.Songs.map(Id => Lib.ById.get(Id)).find(Song => Song && Song.Art);
 		const Tile = First ? `<img src="${ArtUrl(First.Id)}" style="width:100%;height:100%;object-fit:cover">` : Icon("Songs", 20);
-		Rows.push(`<button class="ListItem${Here.Kind === "Playlist" && Here.Id === List.Id ? " On" : ""}" data-kind="Playlist" data-id="${List.Id}"><span class="Tile">${Tile}</span><span class="Words"><div class="Name">${Esc(List.Name)}</div><div class="Sub">Playlist · ${Count(List.Songs.length, "song")}</div></span></button>`);
+		Rows.push(`<button class="ListItem${Here.Kind === "Playlist" && Here.Id === List.Id ? " On" : ""}" data-kind="Playlist" data-id="${List.Id}"><span class="Tile">${Tile}</span><span class="Words"><div class="Name">${Esc(List.Name)}</div><div class="Sub">Playlist - ${Count(List.Songs.length, "song")}</div></span></button>`);
 	}
 	$("Lists").innerHTML = Rows.join("");
 	$("Lists").querySelectorAll("button").forEach(Button => {
@@ -628,7 +629,7 @@ function SongRow(Song, Index, Songs, Options) {
 	const AlbumLink = Row.querySelector("[data-album]");
 	if (AlbumLink) AlbumLink.onclick = Event => {
 		Event.stopPropagation();
-		Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() });
+		Go({ Kind: "Album", Key: (Song.Album + "||" + Song.AlbumArtist).toLowerCase() });
 	};
 	Row.oncontextmenu = Event => SongMenu(Event, Song, Options);
 	return Row;
@@ -689,7 +690,17 @@ function DrawAlbum(View) {
 		return;
 	}
 	const Year = "";
-	Hero(View, { Kind: "Album", Title: Item.Name, Meta: `<b>${Esc(Item.Artist)}</b> · ${Meta(Item.Songs)}${Year}`, Songs: Item.Songs, Song: Item.Cover, Tint: "color-mix(in srgb, var(--Accent) 26%, var(--Surface))", Icon: "Album" });
+	const Box = Hero(View, { Kind: "Album", Title: Item.Name, Meta: `<b>${Esc(Item.Artist)}</b> - ${Meta(Item.Songs)}${Year}`, Songs: Item.Songs, Song: Item.Cover, Tint: "color-mix(in srgb, var(--Accent) 26%, var(--Surface))", Icon: "Album", Extra: `<button class="Ghost" data-act="more" title="More">${Icon("More")}</button>` });
+	Box.querySelector("[data-act=more]").onclick = Event => ShowMenu(Event, [
+		{ Label: "Play", Run: () => PlayList(Item.Songs, 0) },
+		{ Label: "Add to queue", Run: () => Item.Songs.forEach(AddToQueue) },
+		...Phones.map(Phone => ({ Label: `Send all to ${Phone.Name}`, Run: () => SendToPhone(Phone, Item.Songs) })),
+		"-",
+		{ Label: "Choose a cover for this album", Run: () => AlbumCover(Item) },
+	]);
+	Box.querySelector(".Hero .Cover").style.cursor = "pointer";
+	Box.querySelector(".Hero .Cover").title = "Choose a cover for this album";
+	Box.querySelector(".Hero .Cover").onclick = () => AlbumCover(Item);
 	Table(View, Item.Songs, { NoAlbum: true, NoThumbs: true, Tracks: true });
 }
 
@@ -826,13 +837,35 @@ function EditSong(Song) {
 	document.body.appendChild(Shade);
 	const Picker = Shade.querySelector("input[type=file]");
 	let Picture = null;
-	Shade.querySelector(".EditCover").onclick = () => Picker.click();
+	let PicturePath = null;
+	const ShowPicture = Url => {
+		const Tile = Shade.querySelector(".EditCover");
+		Tile.style.backgroundImage = `url('${Url}')`;
+		Tile.querySelector("svg")?.remove();
+	};
+	Shade.querySelector(".EditCover").onclick = async () => {
+		// --> Note: Windows' Open dialog through Starfetch; a plain browser (no Starfetch window) uses the page's own file box
+		if (!MusicWindow) {
+			Picker.click();
+			return;
+		}
+		try {
+			const Picked = await Api("/api/pickimage", {});
+			if (Picked.Error) Toast(Picked.Error, true);
+			if (Picked.Path) {
+				PicturePath = Picked.Path;
+				Picture = null;
+				ShowPicture(Picked.Preview);
+			}
+			if (Picked.Path || Picked.Error || MusicWindow) return;
+		} catch {}
+		Picker.click();
+	};
 	Picker.onchange = () => {
 		Picture = Picker.files[0];
 		if (Picture) {
-			const Tile = Shade.querySelector(".EditCover");
-			Tile.style.backgroundImage = `url('${URL.createObjectURL(Picture)}')`;
-			Tile.querySelector("svg")?.remove();
+			PicturePath = null;
+			ShowPicture(URL.createObjectURL(Picture));
 		}
 	};
 	const Close = () => Shade.remove();
@@ -848,7 +881,8 @@ function EditSong(Song) {
 		const Fields = {};
 		Shade.querySelectorAll("[data-f]").forEach(Box => Fields[Box.dataset.f] = Box.value);
 		await Api("/api/edit", { Id: Song.Id, ...Fields });
-		if (Picture) await fetch(`/api/cover?id=${Song.Id}`, { method: "POST", headers: { "X-Token": Token }, body: await Picture.arrayBuffer() });
+		if (PicturePath) await Api("/api/coverfile", { Ids: [Song.Id], Path: PicturePath });
+		else if (Picture) await fetch(`/api/cover?id=${Song.Id}`, { method: "POST", headers: { "X-Token": Token }, body: await Picture.arrayBuffer() });
 		Close();
 		await LoadLibrary();
 		Toast("Saved");
@@ -905,7 +939,7 @@ function SongMenu(Event, Song, Options = {}) {
 		{ Label: "Add to playlist", More: Lists },
 		{ Label: Liked ? "Remove from Liked Songs" : "Save to Liked Songs", Run: () => Like(Song.Id, !Liked) },
 		"-",
-		{ Label: "Go to album", Run: () => Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() }) },
+		{ Label: "Go to album", Run: () => Go({ Kind: "Album", Key: (Song.Album + "||" + Song.AlbumArtist).toLowerCase() }) },
 		{ Label: "Go to artist", Run: () => Go({ Kind: "Artist", Key: Song.Artist.toLowerCase() }) },
 		...Phones.map(Phone => ({ Label: `Send to ${Phone.Name}`, Run: () => SendToPhone(Phone, [Song]) })),
 		...(Phones.length ? [] : [{ Label: "Send to your phone", Run: () => { Go({ Kind: "Settings" }); Toast("Pair your phone first", true); } }]),
@@ -932,6 +966,16 @@ async function SendToPhone(Phone, Songs) {
 	// --> Note: the song waits in the phone's outbox; the phone picks it up within 30 seconds while Starfetch Music is open on it
 	await Api("/api/send", { Device: Phone.Id, Ids: Songs.map(Song => Song.Id) });
 	Toast(Songs.length === 1 ? `${Songs[0].Title} goes to ${Phone.Name} next time it syncs (open Starfetch Music on the phone)` : `${Count(Songs.length, "song")} go to ${Phone.Name} next time it syncs`);
+}
+
+async function AlbumCover(Item) {
+	// --> Note: one picture for every song on the album; like other edits it stays in Starfetch (files aren't touched) and syncs to your phone
+	const Picked = await Api("/api/pickimage", {});
+	if (Picked.Error) return Toast(Picked.Error, true);
+	if (!Picked.Path) return;
+	await Api("/api/coverfile", { Ids: Item.Songs.map(Song => Song.Id), Path: Picked.Path });
+	await LoadLibrary();
+	Toast(`New cover for ${Item.Name}`);
 }
 
 async function MoveInList(ListId, Id, Step) {
@@ -976,7 +1020,7 @@ async function DrawSettings(View) {
 	View.innerHTML = `<div class="Page"><h1 style="font-size:32px">Settings</h1><div id="SettingsBody" class="Empty">Loading…</div></div>`;
 	const Info = await Api("/api/settings");
 	if (Here.Kind !== "Settings") return;
-	const Devices = Info.Devices.map(Device => `<div class="FolderRow">${Icon("Phone", 20)}<div class="Path"><b>${Esc(Device.Name)}</b><div style="color:var(--Muted);font-size:12.5px">${Device.LastSync ? "Last synced " + new Date(Device.LastSync * 1000).toLocaleString() : "Paired, not synced yet"}${Device.Pending ? ` · ${Count(Device.Pending, "song")} waiting to be sent` : ""}</div></div><button class="Pill Danger" data-unpair="${Device.Id}">Unpair</button></div>`).join("");
+	const Devices = Info.Devices.map(Device => `<div class="FolderRow">${Icon("Phone", 20)}<div class="Path"><b>${Esc(Device.Name)}</b><div style="color:var(--Muted);font-size:12.5px">${Device.LastSync ? "Last synced " + new Date(Device.LastSync * 1000).toLocaleString() : "Paired, not synced yet"}${Device.Pending ? ` - ${Count(Device.Pending, "song")} waiting to be sent` : ""}</div></div><button class="Pill Danger" data-unpair="${Device.Id}">Unpair</button></div>`).join("");
 	const Pairing = Info.Code ? `<div class="Code">${Info.Code.slice(0, 3)} ${Info.Code.slice(3)}</div><ol class="Steps"><li>On your phone, open <b>Starfetch Music → Settings → Sync with your PC</b>.</li><li>Tap <b>Pair with PC</b>, pick <b>${Esc(Info.PcName)}</b> and type this code.</li><li>The code works once, for the next ${Math.ceil(Info.CodeLeft / 60)} minutes.</li></ol>` : `<button class="Pill Primary" id="Pair">Pair a phone</button>`;
 	$("SettingsBody").className = "";
 	$("SettingsBody").innerHTML = `
@@ -997,6 +1041,7 @@ async function DrawSettings(View) {
 		<div class="Section"><h3>Discord</h3><p>While a song plays, your Discord status shows the song name, with the artist, a progress bar and the song's cover on your profile (paused songs aren't shown). Starfetch talks to the Discord app on this PC, nothing is sent anywhere else.</p>
 			<label style="display:flex;align-items:center;gap:10px;margin:6px 0 12px;cursor:pointer"><input type="checkbox" id="DiscordOn" ${Info.Discord.On ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent)">Show what I'm listening to on Discord</label>
 			<label style="display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="DiscordCovers" ${Info.Discord.Covers ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent);margin-top:2px"><span>Show the song's cover<br><span style="color:var(--Muted);font-size:13px">Discord can only show pictures from the web, so Starfetch looks the song up by title and artist in Apple's music catalog and uses its album art. Songs it can't find show the app's icon.</span></span></label>
+			<label style="display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="DiscordOwn" ${Info.Discord.OwnCovers ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--Accent);margin-top:2px"><span>Use my own covers<br><span style="color:var(--Muted);font-size:13px">Shows the exact cover you see here, including ones you picked yourself and songs Apple doesn't have. Discord only shows pictures from the web, so the cover picture (nothing else) is uploaded to Litterbox, a free image host, where the link expires after 3 days. Anyone with that link could see the picture.</span></span></label>
 			<div class="Field"><span style="color:var(--Muted);font-size:13px">Application ID</span><input id="DiscordId" value="${Esc(Info.Discord.AppId)}" placeholder="18 or 19 digits" style="width:220px"><button class="Pill Primary" id="SaveDiscord">Save</button></div>
 			<p id="DiscordStatus" style="margin-top:10px;color:${/Connected/.test(Info.Discord.Status) ? "var(--Good)" : "var(--Muted)"}">${Esc(Info.Discord.Status)}</p>
 			${Info.Discord.AppId ? "" : `<ol class="Steps"><li>Open <b>discord.com/developers/applications</b> and sign in with your Discord account.</li><li>Click <b>New Application</b>, name it <b>Local Files</b> (Discord shows this name: "Listening to Local Files") and create it.</li><li>On its <b>General Information</b> page, copy the <b>Application ID</b>, paste it above and press Save.</li><li>Optional: upload an <b>App Icon</b> there for a picture next to the song.</li><li>In Discord, <b>Settings → Activity Privacy → Share your detected activities with others</b> has to be on.</li></ol>`}
@@ -1023,7 +1068,7 @@ async function DrawSettings(View) {
 		Render(true);
 	});
 	const SaveDiscord = async () => {
-		await Api("/api/discord", { On: $("DiscordOn").checked, AppId: $("DiscordId").value, Covers: $("DiscordCovers").checked });
+		await Api("/api/discord", { On: $("DiscordOn").checked, AppId: $("DiscordId").value, Covers: $("DiscordCovers").checked, OwnCovers: $("DiscordOwn").checked });
 		Presence();
 		Toast("Saved");
 		setTimeout(() => Here.Kind === "Settings" && Render(true), 2500);
@@ -1031,6 +1076,7 @@ async function DrawSettings(View) {
 	$("SaveDiscord").onclick = SaveDiscord;
 	$("DiscordOn").onchange = SaveDiscord;
 	$("DiscordCovers").onchange = SaveDiscord;
+	$("DiscordOwn").onchange = SaveDiscord;
 	const Every = $("AllSongs");
 	if (Every) Every.onchange = async () => {
 		await Api("/api/allsongs", { On: Every.checked });
@@ -1087,7 +1133,7 @@ function ShowUpdate(Status) {
 	const Button = $("CheckUpdate");
 	const Restart = $("RestartNow");
 	$("UpdatePill").style.display = Status.State === "Ready" ? "flex" : "none";
-	$("UpdatePillText").textContent = `Starfetch ${Status.Latest || ""} is ready · Restart`;
+	$("UpdatePillText").textContent = `Starfetch ${Status.Latest || ""} is ready - Restart`;
 	if (!Note) return;
 	const Text = {
 		Checking: "Checking GitHub for a newer version…",
@@ -1325,9 +1371,9 @@ function RenderNow() {
 	$("Now").innerHTML = `<div class="Thumb">${Song.Art ? `<img src="${ArtUrl(Song.Id)}">` : Icon("Songs", 22)}</div><div class="Words"><div class="Title Link" data-album>${Esc(Song.Title)}</div><div class="Artist"><span class="Link" data-artist>${Esc(Song.Artist)}</span></div></div><button class="Heart${Liked ? " On" : ""}" style="opacity:1" title="Like">${Icon(Liked ? "Heart" : "HeartLine", 18)}</button>`;
 	$("Now").querySelector(".Heart").onclick = () => Like(Song.Id, !Liked);
 	$("Now").querySelector("[data-artist]").onclick = () => Go({ Kind: "Artist", Key: Song.Artist.toLowerCase() });
-	$("Now").querySelector("[data-album]").onclick = () => Go({ Kind: "Album", Key: (Song.Album + "\u0000" + Song.AlbumArtist).toLowerCase() });
+	$("Now").querySelector("[data-album]").onclick = () => Go({ Kind: "Album", Key: (Song.Album + "||" + Song.AlbumArtist).toLowerCase() });
 	$("Now").oncontextmenu = Event => SongMenu(Event, Song);
-	document.title = `${Song.Title} · ${Song.Artist}`;
+	document.title = `${Song.Title} - ${Song.Artist}`;
 	if ("mediaSession" in navigator) {
 		// --> Note: shows the song in Windows' media overlay and makes the keyboard's media keys work
 		navigator.mediaSession.metadata = new MediaMetadata({ title: Song.Title, artist: Song.Artist, album: Song.Album, artwork: Song.Art ? [{ src: location.origin + ArtUrl(Song.Id), sizes: "512x512", type: "image/jpeg" }] : [] });
@@ -1518,6 +1564,7 @@ function Ago(Seconds) {
 		const Info = await Api("/api/settings");
 		ApplyTheme(Info.Theme);
 		Phones = Info.Devices;
+		MusicWindow = !!Info.Window;
 	} catch {}
 	PaintVolume();
 	await LoadLibrary();

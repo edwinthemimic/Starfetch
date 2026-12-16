@@ -1,5 +1,15 @@
 # Starfetch changes
 
+## 1.12.3
+- Fixed: Choose a picture (Edit details) didn't open anything. It now opens Windows' own Open dialog.
+- Albums: Choose a cover for this album (click the album's picture, or the … button on its page) sets one picture on every song of the album.
+- Fixed: album pages didn't open from the Albums grid or a song's album link.
+- Discord: covers from Apple's catalog now need both the artist and the title to match, and songs with no artist aren't looked up, so a different song with the same name can't lend its cover. New opt-in "Use my own covers" shows the exact cover you see in Starfetch Music (uploaded to Litterbox, a free image host; links expire after 3 days).
+- Separators between details are now dashes ("Artist - 3:42 - Album") everywhere.
+
+## 1.18.1 (Android)
+- Separators between details are now dashes ("Artist - 3:42 - Album").
+
 ## 1.12.2
 - Starfetch Music updates itself: Check for updates (Settings → About) now shows what it's doing right under the button, downloads and installs a newer version, and offers Restart now. It also checks by itself a little after opening when automatic updates are on in Starfetch, and shows "ready, restart" in the sidebar.
 - Fixed: the answer to Check for updates appeared at the top of the Settings page, out of sight, so it looked like nothing happened.
